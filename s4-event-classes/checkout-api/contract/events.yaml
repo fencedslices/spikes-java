@@ -1,0 +1,26 @@
+asyncapi: 3.0.0
+info:
+  title: Checkout events
+  version: 1.0.0
+  description: Events the checkout slice publishes. Each payload is one JSON Schema file.
+defaultContentType: application/json
+channels:
+  orderPlaced:
+    address: checkout.order-placed
+    messages:
+      OrderPlaced:
+        $ref: '#/components/messages/OrderPlaced'
+operations:
+  publishOrderPlaced:
+    action: send
+    channel:
+      $ref: '#/channels/orderPlaced'
+    messages:
+      - $ref: '#/channels/orderPlaced/messages/OrderPlaced'
+components:
+  messages:
+    OrderPlaced:
+      name: OrderPlaced
+      title: Order placed
+      payload:
+        $ref: './schemas/order-placed.json'
