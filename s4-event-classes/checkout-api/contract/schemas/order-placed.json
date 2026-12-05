@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OrderPlaced",
+  "description": "A customer placed an order. Published by checkout.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["orderId", "customerId", "totalCents", "currency"],
+  "properties": {
+    "orderId": { "type": "string", "format": "uuid", "description": "Id of the order." },
+    "customerId": { "type": "string", "description": "Id of the customer who placed it." },
+    "totalCents": { "type": "integer", "minimum": 0, "description": "Order total in the smallest currency unit." },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "description": "ISO 4217 code." },
+    "placedAt": { "type": "string", "format": "date-time", "description": "When the order was placed." }
+  }
+}
