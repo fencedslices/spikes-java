@@ -1,0 +1,33 @@
+plugins {
+    alias(libs.plugins.jsonschema2pojo)
+}
+
+// One JSON Schema file per payload; contract/events.yaml (AsyncAPI 3.0) references them.
+jsonSchema2Pojo {
+    setSource(files("contract/schemas"))
+    targetPackage = "example.shop.checkout"
+    setAnnotationStyle("jackson3")
+    // @NotNull on required fields, so a validator can report missing ones.
+    includeJsr303Annotations = true
+    useJakartaValidation = true
+    // The default for "format": "date-time" is java.util.Date.
+    dateTimeType = "java.time.Instant"
+    // Fluent withX(...) methods; the class stays mutable either way.
+    generateBuilders = true
+}
+
+// AsyncApiDocumentTest reads contract/events.yaml; rerun it when the contract changes.
+tasks.test { inputs.dir("contract") }
+
+dependencies {
+    // Jackson 3 keeps its annotations in com.fasterxml.jackson.annotation.
+    api("com.fasterxml.jackson.core:jackson-annotations")
+    api("jakarta.validation:jakarta.validation-api")
+
+    testImplementation("tools.jackson.core:jackson-databind")
+    testImplementation("tools.jackson.dataformat:jackson-dataformat-yaml")
+    testImplementation("org.springframework.boot:spring-boot-starter-validation")
+    testImplementation(libs.json.schema.validator)
+    testImplementation(libs.asyncapi.specs)
+    testImplementation("org.webjars:webjars-locator-lite")
+}
