@@ -1,0 +1,62 @@
+openapi: 3.1.0
+info:
+  title: Checkout API
+  version: 1.0.0
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrder'
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          description: No such order
+components:
+  schemas:
+    CreateOrder:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+        note:
+          type: [string, 'null']
+    Order:
+      type: object
+      required: [orderId, status, total]
+      properties:
+        orderId:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, PAID, SHIPPED]
+        total:
+          type: number

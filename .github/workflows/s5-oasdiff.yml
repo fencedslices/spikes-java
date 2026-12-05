@@ -1,0 +1,98 @@
+name: s5-oasdiff
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatible:
+    name: base -> compatible (expect pass)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: oasdiff breaking, base -> compatible
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: s5-oasdiff/base.yaml
+          revision: s5-oasdiff/compatible.yaml
+          fail-on: ERR
+          review: false
+
+  breaking:
+    name: base -> breaking (expect the break to be caught)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: oasdiff breaking, base -> breaking
+        id: diff
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: s5-oasdiff/base.yaml
+          revision: s5-oasdiff/breaking.yaml
+          fail-on: ERR
+          review: false
+      - name: Pass only if the break was caught
+        run: |
+          echo "comparison outcome: ${{ steps.diff.outcome }}"
+          test "${{ steps.diff.outcome }}" = "failure"
+
+  git-refs:
+    name: git-ref form, as a blueprint would use it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The blueprint form. In this PR the file does not exist on the base
+      # branch yet, so this records how oasdiff treats a missing base.
+      - name: oasdiff, base branch -> HEAD (base file may be missing)
+        id: missing
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: origin/${{ github.base_ref || 'main' }}:s5-oasdiff/base.yaml
+          revision: HEAD:s5-oasdiff/base.yaml
+          fail-on: ERR
+          review: false
+      # The same git-ref form with refs that do exist, to show it reads
+      # files from git and still catches the break.
+      - name: oasdiff, HEAD base.yaml -> HEAD breaking.yaml
+        id: refs
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: HEAD:s5-oasdiff/base.yaml
+          revision: HEAD:s5-oasdiff/breaking.yaml
+          fail-on: ERR
+          review: false
+      # The guard a blueprint workflow would use: run the comparison only
+      # when the contract already exists on the base branch.
+      - name: Does the contract exist on the base branch?
+        id: guard
+        run: |
+          if git cat-file -e "origin/${{ github.base_ref || 'main' }}:s5-oasdiff/base.yaml"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::s5-oasdiff/base.yaml is new in this pull request; nothing to compare against"
+          fi
+      - name: oasdiff, base branch -> HEAD (guarded)
+        id: guarded
+        if: steps.guard.outputs.exists == 'true'
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: origin/${{ github.base_ref || 'main' }}:s5-oasdiff/base.yaml
+          revision: HEAD:s5-oasdiff/base.yaml
+          fail-on: ERR
+          review: false
+      - name: Record outcomes
+        run: |
+          echo "contract exists on base branch: ${{ steps.guard.outputs.exists }}"
+          echo "unguarded missing-base step outcome: ${{ steps.missing.outcome }}"
+          echo "guarded step outcome: ${{ steps.guarded.outcome }}"
+          echo "git-ref break step outcome: ${{ steps.refs.outcome }}"
+          test "${{ steps.refs.outcome }}" = "failure"

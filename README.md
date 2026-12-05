@@ -1,0 +1,25 @@
+# Spikes for Java
+
+Small, separate tries of one option each, made before the option goes into the Fenced Slices blueprint. This repository holds the Java spikes; other languages may get their own. A spike answers one question that reading the documentation could not settle, for example "does this Gradle plugin run with the configuration cache on Gradle 9.9.3?".
+
+## Rules
+
+- One folder per spike, with its own build, so spikes never affect each other.
+- Each spike's `README.md` states:
+  - the question;
+  - the research note it comes from, and the date of that research;
+  - the versions tried, and why: for example "latest release on Maven Central on 2026-12-05", "the version Spring Boot 4.2.0 manages", or "the last version that supports Gradle 9";
+  - the result: works, works with a workaround, or does not work, with what was observed;
+  - the date the spike was run.
+- A spike is as small as the question allows. It is not blueprint code. The blueprint is written from the spike's result.
+- Spikes are kept after they are answered. When a newer version of a library or plugin comes out, re-running the spike shows whether the answer changes, and whether a better way can replace an older one.
+
+## Running a spike
+
+Each spike is its own Gradle build in a folder named `sN-topic`, run with the shared wrapper: `./gradlew --project-dir s1-gradle-layout check`. It needs JDK 25, and Docker for spikes that use Testcontainers. CI runs every spike on each pull request and once a week. Dependabot proposes version updates for every spike's version catalog, so a new version re-runs the spike.
+
+## Spikes
+
+- [`s5-oasdiff`](s5-oasdiff/): does the oasdiff GitHub Action catch a breaking change in an OpenAPI 3.1 contract? Works, with a guard for a contract that does not exist on `main` yet. Not a Gradle build: it runs as its own workflow.
+
+The spikes come from the "Open: only a try can tell" sections of the blueprint's research notes.
