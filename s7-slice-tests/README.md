@@ -70,9 +70,9 @@ BUILD SUCCESSFUL in 14s
 
 `checkout` is made of `checkout-api`'s `OrderPlaced` only; `verify()` passes. The test application classes are not modules: they sit in the base package `example.shop`.
 
-The module tests log `Bootstrapping @…ApplicationModuleTest for Payment in mode STANDALONE (class example.shop.PaymentTestApplication)…`. The `startsOnlyTheSlicesBeans` tests assert that the only `example.shop` beans are the slice's own: `checkoutTestApplication`, `checkout`, `orderRepository` (and `paymentTestApplication`, `paymentListener`, `chargeRepository`), plus `TestDatabase`. Within a slice's Gradle module nothing else is on the class path, so this is guaranteed by the build as much as by Modulith.
+The module tests log `Bootstrapping @…ApplicationModuleTest for Payment in mode STANDALONE (class example.shop.PaymentTestApplication)…`. The `startsOnlyTheSlicesBeans` tests assert that the only `example.shop` beans are the slice's own: `checkoutTestApplication`, `checkout`, `orderRepository` (and `paymentTestApplication`, `paymentListener`, `chargeRepository`), plus `TestDatabase`. Within a slice's Gradle module nothing else is on the class path, so this is guaranteed by the build as much as by Modulith. The test does not guard the mode: with `mode = ALL_DEPENDENCIES` it still passes. When the review put checkout's implementation on payment's test class path, STANDALONE still kept checkout's beans out.
 
-`Scenario` runs in both slices. Checkout: `scenario.stimulate(() -> checkout.placeOrder(4250)).andWaitForEventOfType(OrderPlaced.class)`. Payment stands in for checkout: `scenario.publish(new OrderPlaced(7, 4250)).andWaitForStateChange(() -> charges.findByOrderId(7))`, which waits until the `@ApplicationModuleListener` has stored the charge.
+`Scenario` runs in both slices. Checkout: `scenario.stimulate(() -> checkout.placeOrder(4250)).andWaitForEventOfType(OrderPlaced.class)`. Payment stands in for checkout: `scenario.publish(new OrderPlaced(7, 4250)).andWaitForStateChange(() -> charges.findByOrderId(7))`, which waits until the `@ApplicationModuleListener` has stored the charge. A `Scenario` stimulus runs in its own transaction and commits; nothing rolls it back. That is harmless here because each context starts its own container. Once a container is shared, the test needs cleanup (for example `andCleanup(…)`).
 
 ### 2. `@DataJdbcTest` in the slice: works
 
@@ -98,13 +98,13 @@ $ ./gradlew -q --project-dir s7-slice-tests :checkout:dependencies --configurati
 
 No `:app`, and payment has no `:checkout`.
 
-### 4. `@ModuleSlicing` with `DataJdbcTypeExcludeFilter`: works, the filters combine
+### 4. `@ModuleSlicing` with `DataJdbcTypeExcludeFilter`: works, half of it observed
 
-`OrderRepositoryTest.dataJdbcFilterStillExcludesTheService` finds `OrderRepository` and no `Checkout` (`@Service`), and `ChargeRepositoryTest` finds no `PaymentListener` (`@Component`). Both filters stay active: a type is left out if either one excludes it.
+`OrderRepositoryTest.dataJdbcFilterStillExcludesTheService` finds `OrderRepository` and no `Checkout` (`@Service`), and `ChargeRepositoryTest` finds no `PaymentListener` (`@Component`). So `@ModuleSlicing` does not undo the DataJdbc filter. Both tests also assert that one `ModuleTestExecution` bean exists, which fails once `@ModuleSlicing` is removed. The module filter's own exclusion cannot be seen here: a slice's Gradle module holds only that slice, so there is nothing for it to leave out.
 
 ### 5. A slice's test shows that another slice's table is missing: works
 
-`ChargeRepositoryTest.checkoutsTableIsMissing` runs `SELECT id FROM checkout_order` in payment's test and asserts `BadSqlGrammarException`, caused by `ERROR: relation "checkout_order" does not exist`.
+`ChargeRepositoryTest.checkoutsTableIsMissing` runs `SELECT id FROM checkout_order` in payment's test and asserts `BadSqlGrammarException`, caused by `ERROR: relation "checkout_order" does not exist`. The review found a second reason: with checkout's implementation on payment's test class path the test still passes, because `@ModuleSlicing` runs only payment's migrations.
 
 ### 6. `@ServiceConnection` with the default replace, Flyway order, rollback: works
 
@@ -129,7 +129,7 @@ example/shop/payment/PaymentListener.class
 db/migration/payment/V1__payment_charge.sql
 ```
 
-No test application class. `ModularityTest` in `app` asserts that neither `CheckoutTestApplication` nor `PaymentTestApplication` is on `app`'s class path, finds exactly `checkout` and `payment`, and `verify()` passes.
+No test application class. No test asserts the jar contents; the guard is `ModularityTest`: moving a test application to main sources fails it, and also fails `FullStartTest` with "Found multiple @SpringBootConfiguration". `ModularityTest` in `app` asserts that neither `CheckoutTestApplication` nor `PaymentTestApplication` is on `app`'s class path, finds exactly `checkout` and `payment`, and `verify()` passes.
 
 Contexts, from the cache DEBUG log and Boot's `Started … in` lines (the three test tasks ran in parallel):
 

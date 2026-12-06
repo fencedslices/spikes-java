@@ -9,6 +9,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.test.ModuleSlicing;
+import org.springframework.modulith.test.ModuleTestExecution;
 import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.context.transaction.TestTransaction;
 
@@ -50,6 +51,7 @@ class OrderRepositoryTest {
 
     @Test
     void dataJdbcFilterStillExcludesTheService() {
+        assertThat(context.getBeanNamesForType(ModuleTestExecution.class)).hasSize(1);
         assertThat(context.getBeanNamesForType(OrderRepository.class)).hasSize(1);
         assertThat(context.getBeanNamesForType(Checkout.class)).isEmpty();
     }
