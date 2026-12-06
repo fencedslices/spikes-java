@@ -21,5 +21,6 @@ Each spike is its own Gradle build in a folder named `sN-topic`, run with the sh
 ## Spikes
 
 - [`s5-oasdiff`](s5-oasdiff/): does the oasdiff GitHub Action catch a breaking change in an OpenAPI 3.1 contract? Works, with a guard for a contract that does not exist on `main` yet. Not a Gradle build: it runs as its own workflow.
+- [`s7-slice-tests`](s7-slice-tests/): can a slice's own tests (`@DataJdbcTest`, `@ApplicationModuleTest` with `Scenario`) live in its own Gradle module, with a test-only `@SpringBootApplication`? Works; only cross-slice tests stay in `app`.
 
 The spikes come from the "Open: only a try can tell" sections of the blueprint's research notes.
