@@ -40,7 +40,7 @@ class FullStartupTests {
     }
 
     @Test
-    void aMigrationFolderWithNoMatchingModuleIsSkippedSilently() {
+    void aMigrationFolderWithNoMatchingModuleIsSkipped() {
         assertThat(new ClassPathResource("db/migration/billing/V1__billing_invoice.sql").exists()).isTrue();
         assertThat(Schema.tables(jdbc)).doesNotContain("billing_invoice", "flyway_schema_history_billing");
     }
