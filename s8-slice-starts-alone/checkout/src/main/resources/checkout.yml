@@ -1,0 +1,5 @@
+# Checkout's framework settings. The application imports this file with spring.config.import.
+spring:
+  jdbc:
+    template:
+      max-rows: 500
