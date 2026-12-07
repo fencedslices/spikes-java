@@ -59,7 +59,7 @@ oasdiff follows the `$ref` to the shared `Order` schema, so the removed `total` 
 
 ### Re-run 2026-12-07: the checks now read oasdiff's report
 
-Run 47721192872 on this repository (public), same versions. All three jobs passed.
+Runs 47721192872 and 47721980846 on this repository (public), same versions. All three jobs passed.
 
 - **compatible**: the `breaking` output was `No breaking changes`.
 - **breaking**: the summary was `3 changes: 3 error, 0 warning, 0 info`, and the report file named the three breaks listed above.
@@ -75,6 +75,8 @@ Run 47721192872 on this repository (public), same versions. All three jobs passe
 ```
 Error: failed to load base spec from "origin/main:s5-oasdiff/not-on-main.yaml": failed to load spec from git revision "origin/main:s5-oasdiff/not-on-main.yaml": fatal: path 's5-oasdiff/not-on-main.yaml' does not exist in 'origin/main'
 ```
+
+- **Unfetched base branch**: with `BASE_REF=no-such-branch` the guard failed with `##[error]origin/no-such-branch was not fetched` and set no `exists` output, so the comparison is not silently skipped.
 
 ### 2. Did OpenAPI 3.1 parse without warnings? Yes, and a 3.1 type-array break is caught.
 
