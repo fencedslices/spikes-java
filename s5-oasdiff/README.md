@@ -28,7 +28,7 @@ Each job ends with a step that checks what oasdiff reported. The action's `break
 
 1. **compatible**: compares `base.yaml` with `compatible.yaml` using `fail-on: ERR`. The job passes only if the report is `No breaking changes`.
 2. **breaking**: compares `base.yaml` with `breaking.yaml`, and `base.yaml` with `breaking-31.yaml`, using `fail-on: ERR` with `continue-on-error: true`. The job passes only if both steps failed and the report names each expected break.
-3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It fetches only the tip of the base branch. It runs the guard below three times: for `base.yaml`, which is on `main`; for `not-on-main.yaml`, which never exists; and with a base branch that was not fetched (`no-such-branch`). It also runs the action once without the guard on the missing file.
+3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It also compares `HEAD:base.yaml` with `HEAD:breaking.yaml` and checks that the three breaks are reported. It fetches only the tip of the base branch. It runs the guard below three times: for `base.yaml`, which is on `main`; for `not-on-main.yaml`, which never exists; and with a base branch that was not fetched (`no-such-branch`). It also runs the action once without the guard on the missing file.
 
 ## Results
 
@@ -55,7 +55,7 @@ flags:  --allow-external-refs=false --composed=false
 
 oasdiff follows the `$ref` to the shared `Order` schema, so the removed `total` is reported on both operations that return it.
 
-**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. The action reads files from git inside its container without extra setup once the checkout has `fetch-depth: 0`. In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/4/merge`).
+**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. In that first run the checkout had `fetch-depth: 0`. Since 2026-12-07 the workflow checks out with the default depth of 1 plus a shallow fetch of the base branch, and the git-refs job still runs this comparison and asserts the three breaks (step `refs-break`). In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/<n>/merge`).
 
 ### Re-run 2026-12-07: the checks now read oasdiff's report
 
