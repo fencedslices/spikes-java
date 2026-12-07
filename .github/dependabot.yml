@@ -2,7 +2,8 @@ version: 2
 updates:
   - package-ecosystem: gradle
     directories:
-      - "/s*"
+      - "/" # the shared Gradle wrapper
+      - "/s*-*" # every spike folder
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
