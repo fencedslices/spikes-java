@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +25,7 @@ class PackagedAppTest {
         var app = start(dir.resolve("exits.log"), "--spring.modulith.runtime.verification-enabled=true",
                 "--spring.modulith.moments.enabled=false", "--spring.task.execution.pool.keep-alive=1s");
         try {
-            assertThat(app.waitFor(60, TimeUnit.SECONDS)).as("exited within 60 s").isTrue();
+            assertThat(app.waitFor(30, TimeUnit.SECONDS)).as("exited within 30 s").isTrue();
             var log = Files.readString(dir.resolve("exits.log"));
             assertThat(app.exitValue()).as(log).isZero();
             assertThat(log).contains("application module verification completed successfully",
@@ -41,6 +43,14 @@ class PackagedAppTest {
             assertThat(Files.readString(dir.resolve("default.log"))).contains("Started ShopApplication");
         } finally {
             app.destroyForcibly();
+        }
+    }
+
+    @Test
+    void carriesTheSlicesAsNestedJars() throws IOException {
+        try (var jar = new JarFile(System.getProperty("app.jar"))) {
+            assertThat(jar.stream().map(JarEntry::getName)).contains(
+                    "BOOT-INF/lib/checkout.jar", "BOOT-INF/lib/payment.jar", "BOOT-INF/lib/shipping.jar");
         }
     }
 
