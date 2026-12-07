@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.Map;
 
+import example.shop.checkout.Checkout;
 import example.shop.checkout.OrderPlaced;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -26,6 +27,9 @@ public class JourneySteps {
 
     @Autowired
     ApplicationEvents events;
+
+    @Autowired
+    Checkout checkout;
 
     @Autowired
     JourneyConfiguration.PaymentProvider paymentProvider;
@@ -56,5 +60,16 @@ public class JourneySteps {
         Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.queryForList(
                 "SELECT completion_date IS NOT NULL FROM event_publication WHERE event_type = ? AND serialized_event LIKE ?",
                 Boolean.class, OrderPlaced.class.getName(), "%\"orderId\":" + orderId + ",%")).containsExactly(true));
+    }
+
+    @Then("an event published on the step's own thread is recorded for this scenario only")
+    public void anEventOnTheStepsThreadIsRecorded() {
+        var ownOrder = checkout.placeOrder(1);
+        assertThat(events.stream(OrderPlaced.class).map(OrderPlaced::orderId)).containsExactly(ownOrder);
+    }
+
+    @Then("this scenario runs in the one shared application context")
+    public void oneSharedContext() {
+        assertThat(ContextCounter.contextsCreated()).isEqualTo(1);
     }
 }

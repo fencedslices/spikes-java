@@ -45,16 +45,3 @@ tasks.test {
     useJUnitPlatform()
     testLogging { events("passed", "skipped", "failed") }
 }
-
-// The slice's test-only application class, by convention: example.shop.Test<Slice>Application.
-val testApplication = "example.shop.Test${project.name.replaceFirstChar(Char::uppercase)}Application"
-
-// Start the slice alone without the Boot plugin: a plain JavaExec on the test runtime class path.
-// Only for a project that has the test application class (not for API modules or app).
-if (file("src/test/java/" + testApplication.replace('.', '/') + ".java").exists()) tasks.register<JavaExec>("runAlone") {
-    group = "application"
-    description = "Starts this slice alone with its test-only application class."
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass = testApplication
-    javaLauncher = javaToolchains.launcherFor(java.toolchain)
-}

@@ -6,7 +6,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 
 /**
- * Test-only application for checkout alone: tests use it, and bootTestRun starts it.
+ * Test-only application for checkout alone, used by checkout's tests and features.
  * Keep it a bare @SpringBootApplication; the PostgreSQL container comes in through @Import.
  */
 @SpringBootApplication

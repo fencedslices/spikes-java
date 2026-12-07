@@ -14,7 +14,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = "logging.level.org.springframework.test.context.cache=debug")
 @AutoConfigureRestTestClient
-@Import(TestDatabase.class)
+@Import({TestDatabase.class, ContextCounter.class})
 @RecordApplicationEvents
 public class JourneyConfiguration {
 
