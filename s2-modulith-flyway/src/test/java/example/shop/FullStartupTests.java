@@ -37,4 +37,9 @@ class FullStartupTests {
         assertThat(Schema.history(jdbc, "flyway_schema_history_shipping"))
                 .containsExactly("0 << Flyway Baseline >>", "1 shipping shipment");
     }
+
+    @Test
+    void aMigrationFolderWithNoMatchingModuleIsSkippedSilently() {
+        assertThat(Schema.tables(jdbc)).doesNotContain("billing_invoice", "flyway_schema_history_billing");
+    }
 }
