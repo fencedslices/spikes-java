@@ -12,7 +12,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
-/** Sub-questions 6 and 7: what Swagger UI points at, and what springdoc serves next to it. */
+/** What Swagger UI points at, and what springdoc serves next to it. */
 class SwaggerUiTest {
 
     static final String CONTRACT = "src/main/resources/static/contracts/checkout.yaml";

@@ -24,6 +24,7 @@ Each spike is its own Gradle build in a folder named `sN-topic`, run with the sh
 
 - [`s1-gradle-layout`](s1-gradle-layout/): does the planned Gradle layout (included `build-logic`, two convention plugins, version catalog, one subproject per slice) work with Spring Modulith? Works with 9 Kotlin files; 8 only with a workaround.
 - [`s2-modulith-flyway`](s2-modulith-flyway/): does Spring Modulith 2.2's module-aware Flyway give each slice its own migrations and history in one schema? Works with a workaround: set the event registry's schema initialization to `false` and add `spring-modulith-runtime`.
+- [`s3-openapi-swagger`](s3-openapi-swagger/): does contract-first HTTP work on Spring Boot 4.2, with OpenAPI Generator making the interface and models and Swagger UI showing the committed file? Works; the generated code needs springdoc's annotations.
 - [`s5-oasdiff`](s5-oasdiff/): does the oasdiff GitHub Action catch a breaking change in an OpenAPI 3.1 contract? Works, with a guard for a contract that does not exist on `main` yet. Not a Gradle build: it runs as its own workflow.
 - [`s7-slice-tests`](s7-slice-tests/): can a slice's own tests (`@DataJdbcTest`, `@ApplicationModuleTest` with `Scenario`) live inside the slice's own code, with a test-only `@SpringBootApplication`? Works; only cross-slice tests stay in `app`.
 

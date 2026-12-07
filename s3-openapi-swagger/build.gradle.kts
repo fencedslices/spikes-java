@@ -20,9 +20,9 @@ dependencies {
     implementation(platform(SpringBootPlugin.BOM_COORDINATES))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
+    // Also needed to compile: the generated code imports io.swagger.v3.oas.annotations, which springdoc brings.
     implementation(libs.springdoc.webmvc.ui)
 
-    testImplementation(platform(SpringBootPlugin.BOM_COORDINATES))
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -48,7 +48,7 @@ openApiGenerate {
     )
 }
 
-// Sub-question 2: the generated sources come in through the task's output, with no dependsOn.
+// The generated sources come in through the task's output, with no dependsOn.
 sourceSets.main {
     java.srcDir(tasks.openApiGenerate)
 }

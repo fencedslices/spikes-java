@@ -1,5 +1,7 @@
 package example.shop.checkout;
 
+import example.shop.checkout.api.model.PlaceOrderRequest;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
@@ -10,7 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
-/** Sub-question 5: both operations through the hand-written controller, with MockMvcTester. */
+/** Both operations through the hand-written controller, with MockMvcTester. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class OrdersApiTest {
@@ -60,6 +62,7 @@ class OrdersApiTest {
     @Test
     void missingItemsIs400() {
         // The generated record turns a missing list into an empty one, so @Size(min = 1) catches it, not @NotNull.
+        assertThat(new PlaceOrderRequest(null).items()).isEmpty();
         assertThat(mvc.post().uri("/orders").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .hasStatus(HttpStatus.BAD_REQUEST);
     }
