@@ -25,9 +25,9 @@ The build is S1's: a `build-logic` included build with `shop.slice` and `shop.ap
 
 ## The test-only application class
 
-Spring Boot's test support searches upward from the test's package for the nearest `@SpringBootApplication` or `@SpringBootConfiguration` ([Detecting Test Configuration](https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html)). A slice has no application class of its own, so each slice has one in `src/test`, in the application's root package `example.shop`. Spring's own library modules do the same: Boot's `spring-boot-data-jdbc-test` has a test-only `ExampleDataJdbcApplication`, and Modulith's `spring-modulith-events-jdbc` a test-only `TestApplication`.
+Spring Boot's test support searches upward from the test's package for the nearest `@SpringBootApplication` or `@SpringBootConfiguration` ([Detecting Test Configuration](https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html)). A slice has no application class of its own, so each slice has one in `src/test`, in the application's root package `example.shop`. Spring's own library modules do the same (**manual try**: read in their sources at Boot v4.2.0 and Modulith 2.2.0 on 2026-12-06; nothing in this build can check another project's sources): Boot's `spring-boot-data-jdbc-test` has a test-only `ExampleDataJdbcApplication`, and Modulith's `spring-modulith-events-jdbc` a test-only `TestApplication`.
 
-It must be `@SpringBootApplication`, not the leaner `@SpringBootConfiguration`. Swapping it breaks every checkout test, for two reasons: Modulith's `@ApplicationModuleTest` and `@ModuleSlicing` look for exactly this annotation (`ModuleTestExecution`, tag 2.2.0), and without `@EnableAutoConfiguration` Boot finds no base package for the repositories ("Unable to retrieve @EnableAutoConfiguration base packages"). Its component scan does not undo `@DataJdbcTest`'s slicing, because the scan carries `TypeExcludeFilter` and `@DataJdbcTest` turns its auto-configuration off. The same Boot docs page warns that an extra `@ComponentScan` on the class would undo the slicing (not tried here), so the classes stay bare. The class follows the slice's packages, not the host application: it stays where it is as long as the slice keeps its packages. Moving a slice into an application with another root package was not tried.
+It must be `@SpringBootApplication`, not the leaner `@SpringBootConfiguration`. **Manual try** (2026-12-06 and 2026-12-07, by swapping the annotation; a swapped annotation cannot stay in CI): swapping it breaks every checkout test, for two reasons: Modulith's `@ApplicationModuleTest` and `@ModuleSlicing` look for exactly this annotation (`ModuleTestExecution`, tag 2.2.0), and without `@EnableAutoConfiguration` Boot finds no base package for the repositories ("Unable to retrieve @EnableAutoConfiguration base packages"). Its component scan does not undo `@DataJdbcTest`'s slicing, because the scan carries `TypeExcludeFilter` and `@DataJdbcTest` turns its auto-configuration off. The same Boot docs page warns that an extra `@ComponentScan` on the class would undo the slicing (not tried here), so the classes stay bare. The class follows the slice's packages, not the host application: it stays where it is as long as the slice keeps its packages. Moving a slice into an application with another root package was not tried.
 
 ## Versions tried, and why
 
@@ -44,12 +44,14 @@ It must be `@SpringBootApplication`, not the leaner `@SpringBootConfiguration`. 
 
 ## Results
 
+Statements of the form "fails once X is removed" or "also fails Y" below were checked by changing the code by hand during reviews (**manual try**, 2026-12-06 and 2026-12-07); such a change cannot stay in CI, so the tests that would fail are named instead.
+
 ```
 $ ./gradlew --project-dir s7-slice-tests clean check --rerun-tasks
 BUILD SUCCESSFUL in 25s
 ```
 
-15 tests pass; none is disabled. Modulith accepted the test-only application classes, so the fallback was not needed.
+19 tests pass (re-run 2026-12-07); none is disabled. Modulith accepted the test-only application classes, so the fallback was not needed.
 
 ### 1. Modules seen from the test-only application, STANDALONE mode, Scenario: works
 
@@ -76,9 +78,9 @@ BUILD SUCCESSFUL in 25s
 
 `checkout` is made of `checkout-api`'s `OrderPlaced` only; `verify()` passes. The test application classes are not modules: they sit in the base package `example.shop`.
 
-The module tests log `Bootstrapping @…ApplicationModuleTest for Payment in mode STANDALONE (class example.shop.PaymentTestApplication)…`. The `startsOnlyTheSlicesBeans` tests assert that the only `example.shop` beans are the slice's own: `checkoutTestApplication`, `checkout`, `orderRepository` (and `paymentTestApplication`, `paymentListener`, `chargeRepository`), plus `TestDatabase`. Within a slice's build nothing else is on the class path, so this is guaranteed by the build as much as by Modulith. The test does not guard the mode: with `mode = ALL_DEPENDENCIES` it still passes. With `testImplementation(project(":checkout"))` added to payment (tried by hand, not kept), STANDALONE still kept checkout's beans out, and `@ModuleSlicing` kept checkout's tables out of payment's repository test.
+The module tests log (**manual try**, 2026-12-06, read in the test log; no test asserts the mode, see below) `Bootstrapping @…ApplicationModuleTest for Payment in mode STANDALONE (class example.shop.PaymentTestApplication)…`. The `startsOnlyTheSlicesBeans` tests assert that the only `example.shop` beans are the slice's own: `checkoutTestApplication`, `checkout`, `orderRepository` (and `paymentTestApplication`, `paymentListener`, `chargeRepository`), plus `TestDatabase`. Within a slice's build nothing else is on the class path, so this is guaranteed by the build as much as by Modulith. The test does not guard the mode: with `mode = ALL_DEPENDENCIES` it still passes (**manual try**, 2026-12-06). With `testImplementation(project(":checkout"))` added to payment (**manual try**, 2026-12-06; the changed dependency cannot stay in CI, because it breaks the class-path tests), STANDALONE still kept checkout's beans out, and `@ModuleSlicing` kept checkout's tables out of payment's repository test.
 
-`Scenario` runs in both slices. Checkout: `scenario.stimulate(() -> checkout.placeOrder(4250)).andWaitForEventOfType(OrderPlaced.class)`. Payment stands in for checkout: `scenario.publish(new OrderPlaced(7, 4250)).andWaitForStateChange(() -> charges.findByOrderId(7))`, which waits until the `@ApplicationModuleListener` has stored the charge. A `Scenario` stimulus runs in its own transaction and commits; nothing rolls it back. That is harmless here because each context starts its own container. Once a container is shared, the test needs cleanup (for example `andCleanup(…)`).
+`Scenario` runs in both slices. Checkout: `scenario.stimulate(() -> checkout.placeOrder(4250)).andWaitForEventOfType(OrderPlaced.class)`. Payment stands in for checkout: `scenario.publish(new OrderPlaced(7, 4250)).andWaitForStateChange(() -> charges.findByOrderId(7))`, which waits until the `@ApplicationModuleListener` has stored the charge. A `Scenario` stimulus runs in its own transaction and commits; nothing rolls it back (read in Modulith's reference and research note R9; not tried here). That is harmless here because each context starts its own container. Once a container is shared, the test needs cleanup (for example `andCleanup(…)`).
 
 ### 2. `@DataJdbcTest` in the slice: works
 
@@ -89,7 +91,7 @@ S7 checkout @ModuleSlicing: [checkout_order, flyway_schema_history_checkout] [1 
 S7 payment @ModuleSlicing: [flyway_schema_history_payment, payment_charge]
 ```
 
-(b) `@ModuleSlicing` is not needed for Flyway. `spring-modulith-runtime` lists `SpringModulithRuntimeAutoConfiguration` in `META-INF/spring/org.springframework.boot.data.jdbc.test.autoconfigure.AutoConfigureDataJdbc.imports`, so a plain `@DataJdbcTest` gets Modulith's Flyway strategy too. `PlainDataJdbcTest` asserts the same tables and history as `OrderRepositoryTest`. What `@ModuleSlicing` adds is the module context: it logs the same `Bootstrapping … for Checkout in mode STANDALONE` line, registers a `ModuleTestExecution` bean (asserted, see 4), and limits scanning and migrations to the module. With only one slice on the class path that changes no beans or tables; it starts to matter once another slice's code is on the class path.
+(b) `@ModuleSlicing` is not needed for Flyway. `spring-modulith-runtime` lists (**manual try**: read in the jar on 2026-12-06; the effect is asserted by `PlainDataJdbcTest`) `SpringModulithRuntimeAutoConfiguration` in `META-INF/spring/org.springframework.boot.data.jdbc.test.autoconfigure.AutoConfigureDataJdbc.imports`, so a plain `@DataJdbcTest` gets Modulith's Flyway strategy too. `PlainDataJdbcTest` asserts the same tables and history as `OrderRepositoryTest`. What `@ModuleSlicing` adds is the module context: it logs the same `Bootstrapping … for Checkout in mode STANDALONE` line (**manual try**, 2026-12-06, read in the test log; not asserted), registers a `ModuleTestExecution` bean (asserted, see 4), and limits scanning and migrations to the module. With only one slice on the class path that changes no beans or tables; it starts to matter once another slice's code is on the class path.
 
 (c) Not needed: Modulith's strategy ran. The slice histories have no `0 << Flyway Baseline >>` row, because each slice's Flyway meets an empty schema (`All configured schemas are empty; a baseline marker will not be added`). In the full app the rows differ (see 7).
 
@@ -102,7 +104,7 @@ $ ./gradlew -q --project-dir s7-slice-tests :checkout:dependencies --configurati
 +--- project ':checkout-api'
 ```
 
-No `:app`, and payment has no `:checkout`.
+No `:app`, and payment has no `:checkout`. Since 2026-12-07 tests check this too: `PaymentModuleTest.classPathHoldsCheckoutsApiButNotItsImplementation` finds `OrderPlaced` but not `Checkout` on payment's test class path, and `CheckoutModuleTest.classPathHoldsNoOtherSlice` finds no payment class on checkout's.
 
 ### 4. `@ModuleSlicing` with `DataJdbcTypeExcludeFilter`: works, half of it observed
 
@@ -114,7 +116,7 @@ No `:app`, and payment has no `:checkout`.
 
 ### 6. `@ServiceConnection` with the default replace, Flyway order, rollback: works
 
-`@AutoConfigureTestDatabase.replace()` defaults to `NON_TEST` in Boot 4.2.0 (read with `javap`). The container's data source is kept: `SELECT version()` starts with `PostgreSQL 18`. Flyway runs before the repositories are used; the repository saves into the migrated table. The test runs in a transaction flagged for rollback, and an `@AfterTransaction` method asserts `checkout_order` is empty afterwards.
+`@AutoConfigureTestDatabase.replace()` defaults to `NON_TEST` in Boot 4.2.0 (**manual try**: read with `javap` on 2026-12-06; the effect is asserted, as `SELECT version()` below shows the container's data source is kept). The container's data source is kept: `SELECT version()` starts with `PostgreSQL 18`. Flyway runs before the repositories are used; the repository saves into the migrated table. The test runs in a transaction flagged for rollback, and an `@AfterTransaction` method asserts `checkout_order` is empty afterwards.
 
 ### 7. Test application out of jars and out of `app`; contexts per slice: works
 
@@ -135,9 +137,9 @@ example/shop/payment/PaymentListener.class
 db/migration/payment/V1__payment_charge.sql
 ```
 
-No test application class. No test asserts the jar contents; the guard is `ModularityTest`: moving a test application to main sources fails it, and also fails `FullStartTest` with "Found multiple @SpringBootConfiguration". `ModularityTest` in `app` asserts that neither `CheckoutTestApplication` nor `PaymentTestApplication` is on `app`'s class path, finds exactly `checkout` and `payment`, and `verify()` passes.
+No test application class. Since 2026-12-07 `JarContentsTest` in `app` asserts exactly these entries for both jars, as `app` gets them on its class path; it is skipped where an IDE puts class folders instead of jars on the class path. `ModularityTest` is a second guard: moving a test application to main sources fails it, and also fails `FullStartTest` with "Found multiple @SpringBootConfiguration". `ModularityTest` in `app` asserts that neither `CheckoutTestApplication` nor `PaymentTestApplication` is on `app`'s class path, finds exactly `checkout` and `payment`, and `verify()` passes.
 
-Contexts, from the cache DEBUG log and Boot's `Started … in` lines (the three test tasks ran in parallel):
+Contexts, from the cache DEBUG log and Boot's `Started … in` lines (the three test tasks ran in parallel). **Manual try** (2026-12-06), read from the logs; the counts and times are not asserted, because they describe cost, not behaviour:
 
 | Slice | Contexts | Started in |
 |---|---|---|
@@ -158,4 +160,4 @@ S7 app: [checkout_order, flyway_schema_history_checkout, flyway_schema_history_p
 ## Surprises
 
 - **Baseline rows differ between slice tests and the full app.** With no `__root` migrations, nothing runs before the first module. In the app, `checkout` (first; the reference says modules run in dependency order, and payment depends on checkout) meets an empty schema and gets no baseline row; `payment` meets a non-empty schema and gets `0 << Flyway Baseline >>`. In the slice tests neither has one. The expectation that the full app always has a baseline row holds only for modules after the first. A history check written for the app does not carry over to a slice test.
-- **No `flyway_schema_history` for `__root`** when there is no `db/migration/__root` folder. `spring-modulith-runtime` has a `HasMigrationFiles` filter, which seems to skip it; not looked into further.
+- **No `flyway_schema_history` for `__root`** when there is no `db/migration/__root` folder. `FullStartTest`'s exact table list asserts it. The reason is a guess (**manual try**, 2026-12-06): `spring-modulith-runtime` has a `HasMigrationFiles` filter, which seems to skip it; not looked into further.

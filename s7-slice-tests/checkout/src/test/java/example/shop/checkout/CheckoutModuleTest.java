@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
+import org.springframework.util.ClassUtils;
 
 /** The modules seen from the test-only application class, and checkout started alone. */
 @ApplicationModuleTest
@@ -45,5 +46,10 @@ class CheckoutModuleTest {
         scenario.stimulate(() -> checkout.placeOrder(4250))
                 .andWaitForEventOfType(OrderPlaced.class)
                 .toArriveAndVerify(event -> assertThat(event.totalCents()).isEqualTo(4250));
+    }
+
+    @Test
+    void classPathHoldsNoOtherSlice() {
+        assertThat(ClassUtils.isPresent("example.shop.payment.PaymentListener", null)).isFalse();
     }
 }

@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
+import org.springframework.util.ClassUtils;
 
 /** Payment started alone, with the test publishing checkout's event. */
 @ApplicationModuleTest
@@ -53,5 +54,11 @@ class PaymentModuleTest {
                 .andWaitForStateChange(() -> charges.findByOrderId(7))
                 .andVerify(charge -> assertThat(charge).hasValueSatisfying(
                         c -> assertThat(c.amountCents()).isEqualTo(4250)));
+    }
+
+    @Test
+    void classPathHoldsCheckoutsApiButNotItsImplementation() {
+        assertThat(ClassUtils.isPresent("example.shop.checkout.OrderPlaced", null)).isTrue();
+        assertThat(ClassUtils.isPresent("example.shop.checkout.Checkout", null)).isFalse();
     }
 }
