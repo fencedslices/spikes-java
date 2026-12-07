@@ -28,7 +28,7 @@ Each job ends with a step that checks what oasdiff reported. The action's `break
 
 1. **compatible**: compares `base.yaml` with `compatible.yaml` using `fail-on: ERR`. The job passes only if the report is `No breaking changes`.
 2. **breaking**: compares `base.yaml` with `breaking.yaml`, and `base.yaml` with `breaking-31.yaml`, using `fail-on: ERR` with `continue-on-error: true`. The job passes only if both steps failed and the report names each expected break.
-3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It also compares `HEAD:base.yaml` with `HEAD:breaking.yaml` and checks that the three breaks are reported. It fetches only the tip of the base branch. It runs the guard below three times: for `base.yaml`, which is on `main`; for `not-on-main.yaml`, which never exists; and with a base branch that was not fetched (`no-such-branch`). It also runs the action once without the guard on the missing file.
+3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It also compares `HEAD:base.yaml` with `HEAD:breaking.yaml` and checks that three errors are reported. It fetches only the tip of the base branch. It runs the guard below three times: for `base.yaml`, which is on `main`; for `not-on-main.yaml`, which never exists; and with a base branch that was not fetched (`no-such-branch`). It also runs the action once without the guard on the missing file.
 
 ## Results
 
@@ -76,11 +76,11 @@ Runs 47721192872 and 47721980846 on this repository (public), same versions. All
 Error: failed to load base spec from "origin/main:s5-oasdiff/not-on-main.yaml": failed to load spec from git revision "origin/main:s5-oasdiff/not-on-main.yaml": fatal: path 's5-oasdiff/not-on-main.yaml' does not exist in 'origin/main'
 ```
 
-- **Unfetched base branch**: with `BASE_REF=no-such-branch` the guard failed with `##[error]origin/no-such-branch was not fetched` and set no `exists` output, so the comparison is not silently skipped.
+- **Unfetched base branch** (run 47773198393 and later): with `BASE_REF=no-such-branch` the guard failed with `##[error]origin/no-such-branch was not fetched` and set no `exists` output, so the comparison is not silently skipped.
 
 ### 2. Did OpenAPI 3.1 parse without warnings? Yes, and a 3.1 type-array break is caught.
 
-The specs use `openapi: 3.1.0` and a 3.1-only type array (`type: [string, 'null']`). The oasdiff steps printed no parser warning or error. The only warning in the logs comes from the Docker build of the action image (`LegacyKeyValueFormat` in the action's own Dockerfile), which has nothing to do with the specs.
+The specs use `openapi: 3.1.0` and a 3.1-only type array (`type: [string, 'null']`). CI checks that 3.1 loads and that a 3.1 break is caught (the summaries and report texts above). That the oasdiff steps printed no parser warning is a **manual try** (2026-12-05 and 2026-12-07, by reading the logs); no step fails on a warning. The only warning in the logs comes from the Docker build of the action image (`LegacyKeyValueFormat` in the action's own Dockerfile), which has nothing to do with the specs.
 
 ### 3. What happens when the base file does not exist on the base branch? The step fails.
 
@@ -117,9 +117,11 @@ steps:
     with: { base: "origin/${{ env.BASE_REF }}:<path>", revision: "HEAD:<path>", fail-on: ERR, review: false }
 ```
 
-In the second run the guard printed the notice, the guarded action step was `skipped`, and the job stayed green. Do not use `continue-on-error` to get past a missing base: it would also let real breaks through.
+In the second run the guard printed the notice, the guarded action step was `skipped`, and the job stayed green. CI now checks the same case on every run with `not-on-main.yaml` (see the re-run above). Do not use `continue-on-error` to get past a missing base: it would also let real breaks through.
 
 ### 4. How long does it take?
+
+**Manual try**: read from the step times of the runs on 2026-12-05 and 2026-12-07. Timings vary per runner, so no check asserts them.
 
 - The oasdiff comparison itself: under 1 second per call (step start and end fall within the same second or one second apart).
 - Building the action's Docker image (on `tufin/oasdiff:v1.42.0`) happens once per job: 3 to 6 seconds.
@@ -127,5 +129,5 @@ In the second run the guard printed the notice, the guarded action step was `ski
 
 ## Other observations
 
-- With `review: false` and only `contents: read`, the action posted no comment on the PR (the PR has 0 comments). Its `##[error]` lines still appear as check-run annotations with level `failure`.
+- With `review: false` and only `contents: read`, the action posted no comment on the pull request. **Manual try** (2026-12-05, on the pull request that added this spike in the earlier private copy; the workflow has no write permission, so it cannot comment). Its `##[error]` lines still appear as check-run annotations with level `failure`.
 - A compatible change shows no message in the log; success shows as a green step. The action's `breaking` output still says `No breaking changes`, which the compatible job checks.
