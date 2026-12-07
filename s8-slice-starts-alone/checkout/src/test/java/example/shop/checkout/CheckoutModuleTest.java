@@ -27,7 +27,7 @@ class CheckoutModuleTest {
     }
 
     @Test
-    void importsCheckoutYmlAndKeepsTheDefaultInCode() {
+    void theImportedFileOverridesTheImportingDocument() {
         assertThat(jdbc.getMaxRows()).isEqualTo(500);
         assertThat(properties.maxItems()).isEqualTo(50);
     }

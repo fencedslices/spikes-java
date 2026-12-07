@@ -1,5 +1,5 @@
 plugins {
-    id("shop.slice-boot") // tried here: bootTestRun; payment tries the plain runAlone task
+    id("shop.slice-boot") // starts alone with the Boot plugin's bootTestRun
 }
 
 dependencies {

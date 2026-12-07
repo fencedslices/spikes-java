@@ -12,3 +12,6 @@ tasks.named<BootRun>("bootTestRun") {
 }
 tasks.named<BootJar>("bootJar") { enabled = false }
 tasks.named("bootBuildImage") { enabled = false }
+
+// check also assembles, so a slice whose bootJar is switched back on fails the build.
+tasks.named("check") { dependsOn(tasks.named("assemble")) }

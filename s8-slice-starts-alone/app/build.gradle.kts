@@ -15,3 +15,11 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
     testImplementation(testFixtures(project(":shared-schema")))
 }
+
+// The test class path gets shared-schema through the test fixtures anyway, so a test checks the packaged jar.
+val bootJar = tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar")
+tasks.test {
+    val appJar = bootJar.flatMap { it.archiveFile }
+    inputs.file(appJar)
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dapp.jar=" + appJar.get().asFile.absolutePath) })
+}
