@@ -12,6 +12,9 @@ Small, separate tries of one option each, made before the option goes into the F
   - the result: works, works with a workaround, or does not work, with what was observed;
   - the date the spike was run.
 - Tests assert the observed behaviour, including a failure. A spike whose answer is "does not work" has a test that passes while it still does not work, so CI stays green and shows when the answer changes.
+- Every answer is backed by an automatic check that runs in CI. Where that is not possible, the README labels the answer **manual try**, says what was done, on which date, and why it cannot be automated.
+- Each review checks the spike's `README.md` against its code, so the two do not drift apart.
+- After a rebase or move, the pull request body names the final head that was reviewed.
 - Code comments say in plain words what the code does or guards, and only when needed. They never refer to a spike's question numbers, research notes or reviews; the spike's `README.md` maps each question to its test.
 - A spike is as small as the question allows. It is not blueprint code. The blueprint is written from the spike's result.
 - Spikes are kept after they are answered. When a newer version of a library or plugin comes out, re-running the spike shows whether the answer changes, and whether a better way can replace an older one.
