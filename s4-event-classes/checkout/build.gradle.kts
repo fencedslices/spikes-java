@@ -1,4 +1,5 @@
 dependencies {
     api(project(":checkout-api"))
-    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework:spring-context") // @Service, ApplicationEventPublisher
+    implementation("org.springframework:spring-tx") // @Transactional
 }

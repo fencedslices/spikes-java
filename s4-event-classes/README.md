@@ -1,6 +1,6 @@
 # s4: Event classes generated from a contract, as Spring Modulith events across a compile fence
 
-Run on 2026-12-05.
+Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test.
 
 ## Question
 
@@ -8,7 +8,7 @@ Do event classes generated from a contract work as Spring Modulith events across
 
 ## Research it comes from
 
-Blueprint research notes dated 2026-12-05, in `fencedslices/blueprint` under `docs/research/`:
+Blueprint research notes dated 2026-12-05, in the blueprint repository (private for now) under `docs/research/`:
 
 - `r2-event-class-generation.md`: generate from the JSON Schema of each payload with jsonschema2pojo 1.3.3 (`annotationStyle = jackson3`). Open: whether it runs on Gradle 9.9.3 with the configuration cache; whether mutable classes are acceptable.
 - `r5-contract-compatibility.md`: no mature JVM checker for event contracts; add a JUnit test that reads committed sample JSON into the current class.
@@ -19,11 +19,11 @@ Blueprint research notes dated 2026-12-05, in `fencedslices/blueprint` under `do
 | Subproject | Holds | Depends on |
 |---|---|---|
 | `checkout-api` | `contract/events.yaml` (AsyncAPI 3.0.0), `contract/schemas/order-placed.json`; generates `example.shop.checkout.OrderPlaced` into `build/generated-sources/js2p` | Jackson annotations, Jakarta Validation API |
-| `checkout` | `example.shop.checkout.internal.Checkout`: publishes `OrderPlaced` with `ApplicationEventPublisher` inside `@Transactional` | `checkout-api` |
+| `checkout` | `example.shop.checkout.internal.Checkout`: publishes `OrderPlaced` with `ApplicationEventPublisher` inside `@Transactional`, and returns the order id | `checkout-api`, `spring-context`, `spring-tx` |
 | `payment` | `example.shop.payment.PaymentListener`: `@ApplicationModuleListener`, inserts one row into `payment_received` | `checkout-api` only (its compile classpath has no `checkout`) |
 | `app` | `example.shop.ShopApplication`, `application.properties`, the `event_publication` migration, the end-to-end tests | all |
 
-The `event_publication` table is created by a **Flyway migration** (`app/src/main/resources/db/migration/V1__event_publication.sql`), with `spring.modulith.events.jdbc.schema-initialization.enabled=false`. The DDL is copied from `spring-modulith-events-jdbc` 2.2.0, `org/springframework/modulith/events/jdbc/schemas/v2/schema-postgresql.sql` (the v2 schema adds `status`, `completion_attempts`, `last_resubmission_date`). `payment_received` comes from `payment/src/main/resources/db/migration/V2__payment_received.sql`; Flyway finds both on the classpath. Registry settings: `completion-mode=update`, `republish-outstanding-events-on-restart=true`.
+The `event_publication` table is created by a **Flyway migration** (`app/src/main/resources/db/migration/V1__event_publication.sql`), with `spring.modulith.events.jdbc.schema-initialization.enabled=false`. The DDL is copied from `spring-modulith-events-jdbc` 2.2.0, `org/springframework/modulith/events/jdbc/schemas/v2/schema-postgresql.sql` (the v2 schema adds `status`, `completion_attempts`, `last_resubmission_date`). `payment_received` comes from `payment/src/main/resources/db/migration/V2__payment_received.sql`; Flyway finds both on the classpath. Plain Flyway, one history: the version numbers only have to differ across the jars here. Per-slice histories are spike S2's subject. Registry settings: `completion-mode=update`, `republish-outstanding-events-on-restart=true`.
 
 ## Versions tried, and why
 
@@ -48,7 +48,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 7 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `ModularityTest` 2, `EventFlowTest` 1). Nothing is `@Disabled`.
+All 8 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -98,11 +98,11 @@ The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extensi
   o ….PaymentListener
 ```
 
-The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`.
+The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`.
 
 ### 3. End to end on PostgreSQL: works
 
-`EventFlowTest` (`@SpringBootTest`, PostgreSQL from Testcontainers with `@ServiceConnection`) calls `Checkout.placeOrder(...)`, then waits with Awaitility until `payment_received` has the row, and until `event_publication` has the publication with `completion_date` set. The row, printed by the test:
+`EventFlowTest` (`@SpringBootTest`, PostgreSQL from Testcontainers with `@ServiceConnection`) calls `Checkout.placeOrder(...)`, then waits with Awaitility until `payment_received` has the row, and until the publication in `event_publication` has `status = COMPLETED` and a `completion_date`. The row, printed by the test:
 
 ```
 event_publication row: {id=544a72b5-…, listener_id=example.shop.payment.PaymentListener.on(example.shop.checkout.OrderPlaced),
@@ -112,15 +112,21 @@ event_publication row: {id=544a72b5-…, listener_id=example.shop.payment.Paymen
   status=COMPLETED, completion_attempts=1, last_resubmission_date=2026-12-05 18:10:38.837106}
 ```
 
-One thing learned: a `static @Container` field stops PostgreSQL before Spring closes the context at JVM exit. The registry then tries to reach the database on shutdown, and the build waits 30 seconds for Hikari (`Invocation of destroy method failed on bean with name 'eventPublicationRegistry': CannotCreateTransactionException`). Declaring the container as a `@Bean @ServiceConnection` in a `@TestConfiguration` ties it to the context and removes the wait; the log then ends with `DefaultEventPublicationRegistry : No publications outstanding!`.
+One thing learned: a `static @Container` field stops PostgreSQL before Spring closes the context at JVM exit. The registry then tries to reach the database on shutdown and fails (`Invocation of destroy method failed on bean with name 'eventPublicationRegistry': CannotCreateTransactionException`); in the first run the build waited about 30 seconds for Hikari, and a later run showed the error without the same wait. Declaring the container as a `@Bean @ServiceConnection` in a `@TestConfiguration` ties it to the context and removes the wait; the log then ends with `DefaultEventPublicationRegistry : No publications outstanding!`.
 
-The Scenario API was not used: it comes with `@ApplicationModuleTest`, and a module test of `checkout` would not start `payment`. Awaitility on a full `@SpringBootTest` was simpler.
+The Scenario API was not used. It works for a listener-only module test of `payment`, which publishes `OrderPlaced` itself (spike S7 does this). This test needs both slices in one application, so it uses Awaitility on a full `@SpringBootTest`.
 
-Not tried here: a restart that republishes an outstanding event (`republish-outstanding-events-on-restart=true` is set but not exercised).
+**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. That the object is the same one follows from how Spring passes events in one JVM; it is not asserted by a test.
+
+**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the listener failed with `ERROR: relation "payment_received" does not exist`). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
+
+```
+republished after restart: {status=COMPLETED, completion_attempts=2}
+```
 
 ### 4. Serialization with the registry's Jackson 3 serializer: works
 
-The registry's `EventSerializer` bean is `org.springframework.modulith.events.jackson.JacksonEventSerializer` (the Jackson 3 one; `…events.jackson2.Jackson2EventSerializer` is the Jackson 2 one). It writes the generated class as the plain JSON shown above: property names from `@JsonProperty`, `UUID` as a string, `Instant` as an ISO-8601 string with microseconds. `serializer.deserialize(serialized_event, OrderPlaced.class)` gives an object equal to the one published (thanks to the generated `equals`).
+The registry's `EventSerializer` bean is `org.springframework.modulith.events.jackson.JacksonEventSerializer` (the Jackson 3 one; `…events.jackson2.Jackson2EventSerializer` is the Jackson 2 one). It writes the generated class as the plain JSON shown above: property names from `@JsonProperty`, `UUID` as a string, `Instant` as an ISO-8601 string with microseconds. `serializer.deserialize(serialized_event, OrderPlaced.class)` reads it back; the test checks the order id and total.
 
 ### 5. The synthetic sample test: works, with a validator for required fields
 

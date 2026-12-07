@@ -25,8 +25,15 @@ class ModularityTest {
         assertThat(checkout.isExposed(checkout.getType(OrderPlaced.class.getName()).orElseThrow())).isTrue();
         assertThat(checkout.isExposed(checkout.getType(Checkout.class.getName()).orElseThrow())).isFalse();
 
+        assertThat(jarOf(OrderPlaced.class)).endsWith("checkout-api.jar");
+        assertThat(jarOf(Checkout.class)).endsWith("checkout.jar");
+
         var payment = modules.getModuleByName("payment").orElseThrow();
         assertThat(payment.getDirectDependencies(modules).contains(checkout)).isTrue();
+    }
+
+    private static String jarOf(Class<?> type) {
+        return type.getProtectionDomain().getCodeSource().getLocation().getPath();
     }
 
     @Test

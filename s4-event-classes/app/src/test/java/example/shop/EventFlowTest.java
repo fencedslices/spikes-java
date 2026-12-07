@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 
 import example.shop.checkout.OrderPlaced;
 import example.shop.checkout.internal.Checkout;
@@ -37,28 +38,31 @@ class EventFlowTest {
 
     @Test
     void generatedEventCrossesTheFenceAndIsStoredThenCompleted() {
-        OrderPlaced sent = checkout.placeOrder("customer-17", 4250, "EUR");
+        UUID orderId = checkout.placeOrder("customer-17", 4250, "EUR");
 
-        // 3. payment's listener (compiled against checkout-api only) received it and stored a row.
+        // Payment's listener, compiled against checkout-api only, received the event and stored a row.
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc
                 .sql("SELECT total_cents FROM payment_received WHERE order_id = ?")
-                .param(sent.getOrderId()).query(Integer.class).optional()).contains(4250));
+                .param(orderId).query(Integer.class).optional()).contains(4250));
 
-        // 3. The publication was stored and, with completion-mode=update, marked complete.
+        // The publication was stored and, with completion-mode=update, marked complete.
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc
-                .sql("SELECT count(*) FROM event_publication WHERE completion_date IS NOT NULL AND serialized_event LIKE ?")
-                .param("%" + sent.getOrderId() + "%").query(Integer.class).single()).isEqualTo(1));
+                .sql("SELECT status FROM event_publication WHERE serialized_event LIKE ?")
+                .param("%" + orderId + "%").query(String.class).single()).isEqualTo("COMPLETED"));
 
         Map<String, Object> row = jdbc.sql("SELECT * FROM event_publication WHERE serialized_event LIKE ?")
-                .param("%" + sent.getOrderId() + "%").query().singleRow();
+                .param("%" + orderId + "%").query().singleRow();
         System.out.println("event_publication row: " + row);
         assertThat(row.get("event_type")).isEqualTo(OrderPlaced.class.getName());
+        assertThat(row.get("completion_date")).isNotNull();
 
-        // 4. The registry's (Jackson 3) serializer wrote the generated class and reads it back equal.
+        // The registry's Jackson 3 serializer wrote the generated class and reads it back.
         assertThat(serializer.getClass().getName()) // the Jackson 3 one, not ...events.jackson2.Jackson2EventSerializer
                 .isEqualTo("org.springframework.modulith.events.jackson.JacksonEventSerializer");
         String json = (String) row.get("serialized_event");
         assertThat(json).contains("\"customerId\":\"customer-17\"", "\"currency\":\"EUR\"");
-        assertThat(serializer.deserialize(json, OrderPlaced.class)).isEqualTo(sent);
+        OrderPlaced read = (OrderPlaced) serializer.deserialize(json, OrderPlaced.class);
+        assertThat(read.getOrderId()).isEqualTo(orderId);
+        assertThat(read.getTotalCents()).isEqualTo(4250);
     }
 }
