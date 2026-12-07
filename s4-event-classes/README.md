@@ -48,7 +48,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 10 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1). Nothing is `@Disabled`.
+All 11 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -98,7 +98,7 @@ The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extensi
   o ….PaymentListener
 ```
 
-The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`. Since 2026-12-07 `CompileFenceTest` in payment checks it in CI: it compiles two probe classes with the JDK's compiler API (`javax.tools.ToolProvider`) against payment's own compile class path, which Gradle hands to the test. One that uses `example.shop.checkout.OrderPlaced` compiles; one that uses `example.shop.checkout.internal.Checkout` fails with `package example.shop.checkout.internal does not exist`. With payment depending on `:checkout` instead, the test fails (**manual try**, 2026-12-07; a broken dependency cannot stay in CI).
+The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'` (**manual try**, 2026-12-05, command output; `CompileFenceTest` below is the CI check). Since 2026-12-07 `CompileFenceTest` in payment checks it in CI: it compiles two probe classes with the JDK's compiler API (`javax.tools.ToolProvider`) against payment's own compile class path, which Gradle hands to the test. One that uses `example.shop.checkout.OrderPlaced` compiles; one that uses `example.shop.checkout.internal.Checkout` fails with `package example.shop.checkout.internal does not exist`. With payment depending on `:checkout` instead, the test fails (**manual try**, 2026-12-07; a broken dependency cannot stay in CI).
 
 ### 3. End to end on PostgreSQL: works
 
@@ -118,7 +118,7 @@ The Scenario API was not used. It works for a listener-only module test of `paym
 
 **The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
 
-**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the listener failed with `ERROR: relation "payment_received" does not exist`). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
+**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the listener failed with `ERROR: relation "payment_received" does not exist`, read in the test log; the test asserts the `FAILED` status). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
 
 ```
 republished after restart: {status=COMPLETED, completion_attempts=2}
@@ -148,7 +148,7 @@ with the message `Unrecognized property "currency" (class example.shop.checkout.
 
 There is no maintained AsyncAPI validator on the JVM. `com.asyncapi:asyncapi-core` (1.0.0-EAP-3, May 2025) only binds documents to Java classes with Jackson 2; it does not check them against the specification. But AsyncAPI publishes its specification as JSON Schema (draft-07), and that schema is on Maven Central as the WebJar `org.webjars.npm:asyncapi__specs`. `AsyncApiDocumentTest` reads `contract/events.yaml` with Jackson's YAML mapper and validates it against `schemas/3.0.0-without-$id.json` with networknt json-schema-validator 3.0.9; `webjars-locator-lite` (managed by Boot) finds the path, so a Dependabot update of the WebJar does not break it. No Node.
 
-The document passes. A copy with `action` removed from the operation and a typo `titel` in `info` fails with:
+The document passes. A copy with `action` removed from the operation and a typo `titel` in `info` fails; `AsyncApiDocumentTest` asserts the `titel` and the `action` messages, and prints all four:
 
 ```
 /info: property 'titel' is not defined in the schema and the schema does not allow additional properties
@@ -157,7 +157,7 @@ The document passes. A copy with `action` removed from the operation and a typo 
 /operations/publishOrderPlaced: required property 'action' not found
 ```
 
-Limits: this checks the structure only. It does not resolve `$ref`s (a wrong path to a payload schema, or a channel reference to a missing message, passes), and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
+Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and the document still passes (a channel reference to a missing message would pass the same way, **manual try**, read in the validator's behaviour), and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
 ## Summary
 

@@ -38,6 +38,15 @@ class AsyncApiDocumentTest {
 
         var errors = asyncApi300.validate(broken);
         errors.forEach(System.out::println);
-        assertThat(errors).isNotEmpty();
+        assertThat(errors).map(Object::toString).anySatisfy(e -> assertThat(e).contains("titel"))
+                .anySatisfy(e -> assertThat(e).contains("required property 'action' not found"));
+    }
+
+    @Test
+    void validatorDoesNotResolveReferences() {
+        var broken = document.deepCopy();
+        ((ObjectNode) broken.at("/components/messages/OrderPlaced/payload")).put("$ref", "./schemas/no-such-file.json");
+
+        assertThat(asyncApi300.validate(broken)).isEmpty();
     }
 }
