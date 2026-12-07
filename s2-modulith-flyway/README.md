@@ -19,7 +19,7 @@ The blueprint's research note R3, `docs/research/r3-migrations-and-modules.md` i
 
 ## Run on
 
-2026-12-05, macOS, JDK 25.0.2, Docker Desktop. Command:
+2026-12-05, re-run 2026-12-07; macOS, JDK 25.0.2, Docker Desktop. Command:
 
 ```
 ./gradlew --project-dir s2-modulith-flyway check
@@ -48,6 +48,7 @@ src/main/resources/db/migration/__root/V1__event_publication.sql
 src/main/resources/db/migration/checkout/V1__checkout_order.sql
 src/main/resources/db/migration/payment/V1__payment_charge.sql
 src/main/resources/db/migration/shipping/V1__shipping_shipment.sql
+src/test/resources/db/migration/billing/V1__billing_invoice.sql   a folder that matches no module (see Surprises)
 ```
 
 `V1__event_publication.sql` is copied from the Spring Modulith 2.2.0 reference, appendix "Database schemas", PostgreSQL, current (non-legacy) schema. The same text ships in `spring-modulith-events-jdbc-2.2.0.jar` as `schemas/v2/schema-postgresql.sql`.
@@ -77,7 +78,7 @@ Four history tables: `flyway_schema_history` for `__root`, and one `flyway_schem
 | `flyway_schema_history_payment` | `0 << Flyway Baseline >>`, `1 payment charge` |
 | `flyway_schema_history_shipping` | `0 << Flyway Baseline >>`, `1 shipping shipment` |
 
-The baseline rows are explained under 6. Order in the log: `__root`, then `checkout`, `payment`, `shipping`:
+The baseline rows are explained under 6. Order in the log (**manual try**, 2026-12-05, see Surprises): `__root`, then `checkout`, `payment`, `shipping`:
 
 ```
 o.f.core.internal.command.DbMigrate : Migrating schema "public" to version "1 - event publication"
@@ -129,11 +130,13 @@ o.s.jdbc.datasource.init.ScriptUtils : Executing SQL script from class path reso
 o.s.jdbc.datasource.init.ScriptUtils : Executed SQL script from class path resource [org/springframework/modulith/events/jdbc/schemas/v2/schema-postgresql.sql] in 3 ms.
 ```
 
-The bean `databaseSchemaInitializer` exists, and it runs its script after all Flyway migrations. Nothing stopped it: in 2.2.0 `DatabaseSchemaInitializer` checks for an existing table only when `spring.modulith.events.jdbc.schema` is set, and that check looks for `EVENT_PUBLICATION` in upper case, which PostgreSQL never stores. With no schema set, as here, there is no check at all, but the script is all `CREATE ... IF NOT EXISTS`, so it changes nothing here and Flyway's V1 is what created the table. It is harmless in this setup, but Flyway is not the only owner: if the Flyway DDL ever differs from the shipped one (an extra index, another name), the registry's script fills the gap silently.
+The bean `databaseSchemaInitializer` exists, and it runs its script after all Flyway migrations. Nothing stopped it: in 2.2.0 `DatabaseSchemaInitializer` (read with `javap` on 2026-12-06) checks for an existing table only when `spring.modulith.events.jdbc.schema` is set, and that check looks for `EVENT_PUBLICATION` in upper case, which PostgreSQL does not store for the unquoted name in the shipped script. With no schema set, as here, there is no check at all, but the script is all `CREATE ... IF NOT EXISTS`, so it changes nothing here and Flyway's V1 is what created the table. It is harmless in this setup, but Flyway is not the only owner: if the Flyway DDL ever differs from the shipped one (an extra index, another name), the registry's script fills the gap silently.
 
 Workaround: set `spring.modulith.events.jdbc.schema-initialization.enabled=false` explicitly. `SchemaInitializationOffTests` does that and shows no `DatabaseSchemaInitializer` bean, with `event_publication` created by Flyway alone (`flyway_schema_history`: `1 event publication`). This spike's `application.properties` leaves the property unset on purpose, to show that unset means on; the blueprint should set `false`.
 
 ### 5. Packaged jar with `java -jar`. Works.
+
+**Manual try** (2026-12-05), with the commands below. It needs a PostgreSQL container and the jar started outside the test JVM; no test does that in this spike.
 
 ```
 ./gradlew --project-dir s2-modulith-flyway bootJar
@@ -151,21 +154,22 @@ The process did not exit after startup although it has no web server; it was sto
 
 ### 6. Surprises
 
-- **`spring-modulith-runtime` is not in the starters.** `spring-modulith-starter-core` and `spring-modulith-starter-jdbc` do not bring it, and without it `flyway-enabled=true` does nothing. The failure is loud, not silent: plain Boot Flyway scans `db/migration` with its sub-folders and stops with `FlywayException: Found more than one migration with version 1`. Add `runtimeOnly("org.springframework.modulith:spring-modulith-runtime")`, as the runtime chapter of the reference says.
+- **`spring-modulith-runtime` is not in the starters.** `spring-modulith-starter-core` and `spring-modulith-starter-jdbc` do not bring it, and without it `flyway-enabled=true` does nothing. **Manual try** (2026-12-05) for what happens without it, because it needs a different build: the failure is loud, not silent: plain Boot Flyway scans `db/migration` with its sub-folders and stops with `FlywayException: Found more than one migration with version 1`. Add `runtimeOnly("org.springframework.modulith:spring-modulith-runtime")`, as the runtime chapter of the reference says.
 - **Baseline rows in each slice history.** Spring Modulith builds each module's Flyway from Boot's configuration and sets `table(<table>_<module>)`, `baselineVersion("0")` and `baselineOnMigrate(true)` (read in `SpringModulithFlywayMigrationStrategy$SpringModulithFlywayCustomizer`, 2.2.0, with `javap -c`). The schema is never empty when a slice runs (`__root` ran first), so each slice history starts with `0 << Flyway Baseline >>`. Consequences: a slice script numbered `V0` would be skipped, and Boot's `spring.flyway.baseline-*` settings reach only `__root`. Start slice scripts at `V1`.
-- **`__root` uses Boot's settings unchanged.** It ran on the empty schema, logged `All configured schemas are empty; a baseline marker will not be added`, and has no baseline row.
-- **Order.** `__root` first, then the modules. Seen in the log, not asserted by a test. With no dependencies between the slices they ran `checkout`, `payment`, `shipping`. The reference says modules run in the order of their dependencies; this spike has none, so that order was not tested.
+- **A migration folder whose name matches no module is skipped without any message.** The test resources hold `db/migration/billing/V1__billing_invoice.sql`, and there is no `billing` package. Spring Modulith runs no Flyway for it, and `billing_invoice` is never created (`FullStartupTests.aMigrationFolderWithNoMatchingModuleIsSkipped`, which also checks that the file is on the class path). That nothing is logged about it is a **manual try** (2026-12-07, default log level): the shared test context may start in another test class, so this test cannot capture the startup log. The same code path runs in production, so a typo in a slice's folder name would leave its tables missing there too.
+- **`__root` uses Boot's settings unchanged.** It ran on the empty schema, logged `All configured schemas are empty; a baseline marker will not be added`, and has no baseline row. The missing baseline row is asserted by `FullStartupTests`; the log line is a **manual try** (2026-12-05), read in the log.
+- **Order.** `__root` first, then the modules. **Manual try** (2026-12-05): seen in the log. No test asserts it yet; one could compare log offsets, as `EventPublicationOwnershipTests` does for the registry script. With no dependencies between the slices they ran `checkout`, `payment`, `shipping`. The reference says modules run in the order of their dependencies; this spike has none, so that order was not tested.
 - **The registry initializer default** (see 4): the metadata says `false`, the code and the reference table say `true`.
-- **PostgreSQL 19** gives a Flyway warning on every Flyway instance (four per startup); see the versions table.
-- No other warnings in the log apart from the JDK's notice that Mockito loads a Java agent dynamically during tests.
+- **PostgreSQL 19** gives a Flyway warning on every Flyway instance (four per startup); see the versions table. **Manual try** (2026-12-05): CI runs PostgreSQL 18 only.
+- No other warnings in the log apart from the JDK's notice that Mockito loads a Java agent dynamically during tests. **Manual try** (2026-12-05 and 2026-12-07), read in the log; no check fails on a warning.
 
 ## Tests
 
 | Test | Sub-question |
 |---|---|
-| `FullStartupTests` | 1 |
+| `FullStartupTests` | 1, and the skipped folder in Surprises |
 | `checkout/CheckoutModuleTests` | 2 |
 | `CatalogueTests` | 3 |
 | `EventPublicationOwnershipTests`, `SchemaInitializationOffTests` | 4 |
 
-Sub-question 5 was checked by hand with the commands above. No test is disabled. Re-run on 2026-12-07 after the review fixes: 6 tests, all pass.
+Sub-question 5 is a manual try (see 5). No test is disabled. Re-run on 2026-12-07: 7 tests, all pass.
