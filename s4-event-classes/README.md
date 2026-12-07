@@ -1,6 +1,6 @@
 # s4: Event classes generated from a contract, as Spring Modulith events across a compile fence
 
-Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test.
+Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test, the compile-fence test and the same-object test.
 
 ## Question
 
@@ -48,11 +48,11 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 8 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1). Nothing is `@Disabled`.
+All 10 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
-`org.gradle.configuration-cache=true` is set in `gradle.properties`. After `clean`, two runs of `check`:
+`org.gradle.configuration-cache=true` is set in `gradle.properties`. CI runs one `check` per job, and a configuration cache problem would fail it, because Gradle fails the build on one by default. The reuse below, the warnings and the generated code listed after it are a **manual try** (2026-12-05), read in the output and in the generated class. After `clean`, two runs of `check`:
 
 ```
 $ ./gradlew --project-dir s4-event-classes check
@@ -98,7 +98,7 @@ The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extensi
   o ….PaymentListener
 ```
 
-The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`.
+The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`. Since 2026-12-07 `CompileFenceTest` in payment checks it in CI: it compiles two probe classes with the JDK's compiler API (`javax.tools.ToolProvider`) against payment's own compile class path, which Gradle hands to the test. One that uses `example.shop.checkout.OrderPlaced` compiles; one that uses `example.shop.checkout.internal.Checkout` fails with `package example.shop.checkout.internal does not exist`. With payment depending on `:checkout` instead, the test fails.
 
 ### 3. End to end on PostgreSQL: works
 
@@ -116,7 +116,7 @@ One thing learned: a `static @Container` field stops PostgreSQL before Spring cl
 
 The Scenario API was not used. It works for a listener-only module test of `payment`, which publishes `OrderPlaced` itself (spike S7 does this). This test needs both slices in one application, so it uses Awaitility on a full `@SpringBootTest`.
 
-**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. That the object is the same one follows from how Spring passes events in one JVM; it is not asserted by a test.
+**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
 
 **Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the listener failed with `ERROR: relation "payment_received" does not exist`). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
 
@@ -135,7 +135,7 @@ The registry's `EventSerializer` bean is `org.springframework.modulith.events.ja
 - **Unknown fields**: Jackson fails, once the schema says `"additionalProperties": false` (see 1).
 - **Missing required fields**: Jackson alone does **not** fail; it leaves the field `null`. The second test shows this, and shows that the validator reports it through the generated `@NotNull`. Hence the validator step.
 
-Renaming a field in the schema makes the test fail. `currency` was renamed to `currencyCode` in `order-placed.json` (property and `required`), then `./gradlew --project-dir s4-event-classes :checkout-api:test`:
+Renaming a field in the schema makes the test fail (**manual try**, 2026-12-05: a changed schema cannot stay in CI, because it would break the test that guards it). `currency` was renamed to `currencyCode` in `order-placed.json` (property and `required`), then `./gradlew --project-dir s4-event-classes :checkout-api:test`:
 
 ```
 OrderPlacedSampleTest > sampleV1StillReadsIntoTheCurrentClass() FAILED
