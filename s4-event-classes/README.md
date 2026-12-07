@@ -1,6 +1,6 @@
 # s4: Event classes generated from a contract, as Spring Modulith events across a compile fence
 
-Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test.
+Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test, the compile-fence test and the same-object test.
 
 ## Question
 
@@ -48,11 +48,11 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 8 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1). Nothing is `@Disabled`.
+All 11 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
-`org.gradle.configuration-cache=true` is set in `gradle.properties`. After `clean`, two runs of `check`:
+`org.gradle.configuration-cache=true` is set in `gradle.properties`. CI runs one `check` per job, and a configuration cache problem would fail it, because Gradle fails the build on one by default. The reuse below, the warnings and the generated code listed after it are a **manual try** (2026-12-05), read in the output and in the generated class; CI never runs a second build, and no check reads generated sources or warnings. After `clean`, two runs of `check`:
 
 ```
 $ ./gradlew --project-dir s4-event-classes check
@@ -98,7 +98,7 @@ The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extensi
   o ….PaymentListener
 ```
 
-The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`.
+The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'` (**manual try**, 2026-12-05, command output; `CompileFenceTest` below is the CI check). Since 2026-12-07 `CompileFenceTest` in payment checks it in CI: it compiles two probe classes with the JDK's compiler API (`javax.tools.ToolProvider`) against payment's own compile class path, which Gradle hands to the test. One that uses `example.shop.checkout.OrderPlaced` compiles; one that uses `example.shop.checkout.internal.Checkout` fails with `package example.shop.checkout.internal does not exist`. With payment depending on `:checkout` instead, the test fails (**manual try**, 2026-12-07; a broken dependency cannot stay in CI).
 
 ### 3. End to end on PostgreSQL: works
 
@@ -112,13 +112,13 @@ event_publication row: {id=544a72b5-…, listener_id=example.shop.payment.Paymen
   status=COMPLETED, completion_attempts=1, last_resubmission_date=2026-12-05 18:10:38.837106}
 ```
 
-One thing learned: a `static @Container` field stops PostgreSQL before Spring closes the context at JVM exit. The registry then tries to reach the database on shutdown and fails (`Invocation of destroy method failed on bean with name 'eventPublicationRegistry': CannotCreateTransactionException`); in the first run the build waited about 30 seconds for Hikari, and a later run showed the error without the same wait. Declaring the container as a `@Bean @ServiceConnection` in a `@TestConfiguration` ties it to the context and removes the wait; the log then ends with `DefaultEventPublicationRegistry : No publications outstanding!`.
+One thing learned (**manual try**, 2026-12-05; the setup it describes is no longer in the code, which uses the fix): a `static @Container` field stops PostgreSQL before Spring closes the context at JVM exit. The registry then tries to reach the database on shutdown and fails (`Invocation of destroy method failed on bean with name 'eventPublicationRegistry': CannotCreateTransactionException`); in the first run the build waited about 30 seconds for Hikari, and a later run showed the error without the same wait. Declaring the container as a `@Bean @ServiceConnection` in a `@TestConfiguration` ties it to the context and removes the wait; the log then ends with `DefaultEventPublicationRegistry : No publications outstanding!`.
 
 The Scenario API was not used. It works for a listener-only module test of `payment`, which publishes `OrderPlaced` itself (spike S7 does this). This test needs both slices in one application, so it uses Awaitility on a full `@SpringBootTest`.
 
-**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. That the object is the same one follows from how Spring passes events in one JVM; it is not asserted by a test.
+**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
 
-**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the listener failed with `ERROR: relation "payment_received" does not exist`). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
+**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the test asserts the `FAILED` status; the listener's error, `ERROR: relation "payment_received" does not exist`, is a **manual try**, 2026-12-07, read in the test log, because the test does not capture the log). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
 
 ```
 republished after restart: {status=COMPLETED, completion_attempts=2}
@@ -135,7 +135,7 @@ The registry's `EventSerializer` bean is `org.springframework.modulith.events.ja
 - **Unknown fields**: Jackson fails, once the schema says `"additionalProperties": false` (see 1).
 - **Missing required fields**: Jackson alone does **not** fail; it leaves the field `null`. The second test shows this, and shows that the validator reports it through the generated `@NotNull`. Hence the validator step.
 
-Renaming a field in the schema makes the test fail. `currency` was renamed to `currencyCode` in `order-placed.json` (property and `required`), then `./gradlew --project-dir s4-event-classes :checkout-api:test`:
+Renaming a field in the schema makes the test fail (**manual try**, 2026-12-05: a changed schema cannot stay in CI, because it would break the test that guards it). `currency` was renamed to `currencyCode` in `order-placed.json` (property and `required`), then `./gradlew --project-dir s4-event-classes :checkout-api:test`:
 
 ```
 OrderPlacedSampleTest > sampleV1StillReadsIntoTheCurrentClass() FAILED
@@ -148,7 +148,7 @@ with the message `Unrecognized property "currency" (class example.shop.checkout.
 
 There is no maintained AsyncAPI validator on the JVM. `com.asyncapi:asyncapi-core` (1.0.0-EAP-3, May 2025) only binds documents to Java classes with Jackson 2; it does not check them against the specification. But AsyncAPI publishes its specification as JSON Schema (draft-07), and that schema is on Maven Central as the WebJar `org.webjars.npm:asyncapi__specs`. `AsyncApiDocumentTest` reads `contract/events.yaml` with Jackson's YAML mapper and validates it against `schemas/3.0.0-without-$id.json` with networknt json-schema-validator 3.0.9; `webjars-locator-lite` (managed by Boot) finds the path, so a Dependabot update of the WebJar does not break it. No Node.
 
-The document passes. A copy with `action` removed from the operation and a typo `titel` in `info` fails with:
+The document passes. A copy with `action` removed from the operation and a typo `titel` in `info` fails; `AsyncApiDocumentTest` asserts the `titel` and the `action` messages, and prints all four:
 
 ```
 /info: property 'titel' is not defined in the schema and the schema does not allow additional properties
@@ -157,7 +157,7 @@ The document passes. A copy with `action` removed from the operation and a typo 
 /operations/publishOrderPlaced: required property 'action' not found
 ```
 
-Limits: this checks the structure only. It does not resolve `$ref`s (a wrong path to a payload schema, or a channel reference to a missing message, passes), and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema.
+Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and a channel's message at `#/components/messages/Missing`; both documents still pass. The same payload node with a structural error (`$ref: 5`) fails, so the node is checked, only not followed, and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
 ## Summary
 

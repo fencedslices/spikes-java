@@ -62,12 +62,13 @@ JourneyTest > An order is placed and paid > Payment charges the order's total PA
 JourneyTest > An order is placed and paid > Each order is charged once PASSED
 FullStartTest > sharesTheJourneysContext() PASSED
 FullStartTest > everySliceMigratedIntoTheSharedSchema() PASSED
-BUILD SUCCESSFUL in 22s
+MockedClockTest > anUnstubbedClockMockBreaksStoringAPublication() PASSED
+BUILD SUCCESSFUL in 53s
 ```
 
 ### 1. Versions under Gradle: works
 
-`./gradlew :app:dependencies --configuration testRuntimeClasspath` resolves `cucumber-core`, `cucumber-java`, `cucumber-spring` and `cucumber-junit-platform-engine` at 8.1.0, and `junit-platform-engine` at 6.1.3. The runs use `@Suite` with `@SelectClasspathResource`; Gradle's resource-based test discovery was not tried.
+**Manual try** (2026-12-07) for the resolved versions, read from `./gradlew :app:dependencies --configuration testRuntimeClasspath`; the build pins them through `cucumber-bom` and Boot's BOM, so CI uses the same ones. It resolves `cucumber-core`, `cucumber-java`, `cucumber-spring` and `cucumber-junit-platform-engine` at 8.1.0, and `junit-platform-engine` at 6.1.3. The runs use `@Suite` with `@SelectClasspathResource`; Gradle's resource-based test discovery was not tried.
 
 ### 2. Two Cucumber runs next to JUnit tests: works
 
@@ -79,7 +80,7 @@ Gradle's `test` task (`useJUnitPlatform()`) runs the suite engine, the Cucumber 
 
 ### 4. cucumber-spring 8.1.0 with Spring 7.1.0: works
 
-No linkage errors (`NoSuchMethodError`, `NoClassDefFoundError`) in the test logs. Context pausing effects, which R9 also asked about, were not looked into.
+No linkage errors (`NoSuchMethodError`, `NoClassDefFoundError`): such an error would fail the Cucumber runs in CI. Context pausing effects, which R9 also asked about, were not looked into.
 
 ### 5. HTTP with `RestTestClient`: works with a workaround
 
@@ -89,11 +90,11 @@ The steps post to `/orders` and read `/orders/{id}/total` with `RestTestClient` 
 
 `JourneyConfiguration` declares `@MockitoBean PaymentProvider` (a test-only interface), and the step checks that the injected bean is a Mockito mock.
 
-The first try mocked `java.time.Clock`, and every `POST /orders` then failed with `IllegalArgumentException: Publication date must not be null!`. Spring Modulith's publication registry takes its time from the `Clock` bean, and an unstubbed mock returns `null`. So a test must not mock `Clock` without stubbing it, once the registry is on. This was observed once; no test reproduces it. Spring Modulith 2.2.0's `EventPublicationConfiguration` takes the `Clock` bean if there is one, and falls back to `Clock.systemUTC()`.
+The first try mocked `java.time.Clock`, and every `POST /orders` then failed with `IllegalArgumentException: Publication date must not be null!`. Spring Modulith's publication registry takes its time from the `Clock` bean, and an unstubbed mock returns `null`. So a test must not mock `Clock` without stubbing it, once the registry is on. `MockedClockTest` pins this without starting the application: a `DefaultEventPublicationRegistry` with an unstubbed `Clock` mock fails to store a publication with exactly this message. The journey's `POST /orders` failure is a **manual try** (2026-12-07); a test with a mocked `Clock` in `app`'s context would start a third application context. Spring Modulith 2.2.0's `EventPublicationConfiguration` takes the `Clock` bean if there is one, and falls back to `Clock.systemUTC()`.
 
 ### 7. Events with `ApplicationEvents`: works, but only on the test's own thread
 
-`@RecordApplicationEvents` works under cucumber-spring and is reset per scenario. But the journey's `OrderPlaced` is published on the server's request thread (`RANDOM_PORT`), and `ApplicationEvents` records only the test thread and threads it starts (an `InheritableThreadLocal` in Spring's `ApplicationEventsHolder`); the server's threads are not among them. A first trial step that also called `Checkout.placeOrder` directly showed this:
+`@RecordApplicationEvents` works under cucumber-spring and is reset per scenario. But the journey's `OrderPlaced` is published on the server's request thread (`RANDOM_PORT`), and `ApplicationEvents` records only the test thread and threads it starts (an `InheritableThreadLocal` in Spring's `ApplicationEventsHolder`); the server's threads are not among them. A first trial step that also called `Checkout.placeOrder` directly showed this (**manual try**, 2026-12-07; the journey now asserts the same, see below):
 
 ```
 OrderPlaced events recorded in this scenario: []
@@ -118,7 +119,7 @@ Rows are not rolled back: the request runs on a server thread, outside any test 
 
 ### 11. One shared context: works
 
-The journey and `FullStartTest` use the same annotations and the same `@MockitoBean`. Both import `ContextCounter`, which counts the contexts it is created in; the journey step and `FullStartTest.sharesTheJourneysContext` assert 1. Removing `@AutoConfigureRestTestClient` from `FullStartTest` makes a second context and fails that test. The context cache DEBUG log showed one cache with one context and one miss (first run):
+The journey and `FullStartTest` use the same annotations and the same `@MockitoBean`. Both import `ContextCounter`, which counts the contexts it is created in; the journey step and `FullStartTest.sharesTheJourneysContext` assert 1. Removing `@AutoConfigureRestTestClient` from `FullStartTest` makes a second context and fails that test. (That removal is a **manual try**, 2026-12-07; it cannot stay in CI.) The context cache DEBUG log showed one cache with one context and one miss (first run; **manual try**, read in the log, while `ContextCounter` is the check):
 
 ```
 journey:       DefaultContextCache@7cfb255 size = 1, ... hitCount = 33, missCount = 1, failureCount = 0
@@ -128,5 +129,5 @@ FullStartTest: DefaultContextCache@7cfb255 size = 1, ... hitCount = 48, missCoun
 ## Surprises
 
 - **A slice without the Boot plugin needs `-parameters`** for Spring MVC to bind parameters by name; the Boot plugin sets it only where it is applied (see 5).
-- **Mocking `Clock` without stubbing breaks the event registry** (see 6; observed once, not guarded).
+- **Mocking `Clock` without stubbing breaks the event registry** (see 6; `MockedClockTest`).
 - **`ApplicationEvents` cannot see events published while serving an HTTP request** (see 7).

@@ -38,6 +38,23 @@ class AsyncApiDocumentTest {
 
         var errors = asyncApi300.validate(broken);
         errors.forEach(System.out::println);
-        assertThat(errors).isNotEmpty();
+        assertThat(errors).map(Object::toString).anySatisfy(e -> assertThat(e).contains("titel"))
+                .anySatisfy(e -> assertThat(e).contains("required property 'action' not found"));
+    }
+
+    @Test
+    void validatorDoesNotResolveReferences() {
+        var missingFile = document.deepCopy();
+        ((ObjectNode) missingFile.at("/components/messages/OrderPlaced/payload")).put("$ref", "./schemas/no-such-file.json");
+        assertThat(asyncApi300.validate(missingFile)).isEmpty();
+
+        var missingMessage = document.deepCopy();
+        ((ObjectNode) missingMessage.at("/channels/orderPlaced/messages/OrderPlaced")).put("$ref", "#/components/messages/Missing");
+        assertThat(asyncApi300.validate(missingMessage)).isEmpty();
+
+        // The same node with a structural error fails, so the node is checked, only not followed.
+        var wrongType = document.deepCopy();
+        ((ObjectNode) wrongType.at("/components/messages/OrderPlaced/payload")).put("$ref", 5);
+        assertThat(asyncApi300.validate(wrongType)).isNotEmpty();
     }
 }

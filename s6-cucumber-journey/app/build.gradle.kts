@@ -14,5 +14,6 @@ dependencies {
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation(testFixtures(project(":shared-schema")))
+    testImplementation("org.springframework.modulith:spring-modulith-events-core") // MockedClockTest
 }
 
