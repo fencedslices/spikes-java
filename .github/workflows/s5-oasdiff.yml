@@ -136,6 +136,14 @@ jobs:
           revision: HEAD:s5-oasdiff/base.yaml
           fail-on: ERR
           review: false
+      # The guard fails when the base branch was not fetched, instead of skipping.
+      - name: Guard with a base branch that was not fetched
+        id: guard-unfetched
+        continue-on-error: true
+        env:
+          BASE_REF: no-such-branch
+          CONTRACT: s5-oasdiff/base.yaml
+        run: *guard
       # Without the guard, a contract that is new fails the same way a break does.
       - name: oasdiff, base branch -> HEAD (unguarded, new contract)
         id: unguarded-new
@@ -155,6 +163,8 @@ jobs:
           GUARDED_NEW: ${{ steps.guarded-new.outcome }}
           UNGUARDED_NEW: ${{ steps.unguarded-new.outcome }}
           UNGUARDED_NEW_REPORT: ${{ steps.unguarded-new.outputs.breaking }}
+          UNFETCHED: ${{ steps.guard-unfetched.outcome }}
+          UNFETCHED_EXISTS: ${{ steps.guard-unfetched.outputs.exists }}
         run: |
           echo "existing contract: exists=$EXISTS, guarded step $GUARDED, report: $GUARDED_REPORT"
           echo "new contract: exists=$EXISTS_NEW, guarded step $GUARDED_NEW, unguarded step $UNGUARDED_NEW"
@@ -165,3 +175,6 @@ jobs:
           test "$GUARDED_NEW" = skipped
           test "$UNGUARDED_NEW" = failure
           test -z "$UNGUARDED_NEW_REPORT" # a load error, not a reported break
+          echo "unfetched base branch: guard $UNFETCHED, exists='$UNFETCHED_EXISTS'"
+          test "$UNFETCHED" = failure
+          test -z "$UNFETCHED_EXISTS"

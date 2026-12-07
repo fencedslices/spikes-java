@@ -28,11 +28,11 @@ Each job ends with a step that checks what oasdiff reported. The action's `break
 
 1. **compatible**: compares `base.yaml` with `compatible.yaml` using `fail-on: ERR`. The job passes only if the report is `No breaking changes`.
 2. **breaking**: compares `base.yaml` with `breaking.yaml`, and `base.yaml` with `breaking-31.yaml`, using `fail-on: ERR` with `continue-on-error: true`. The job passes only if both steps failed and the report names each expected break.
-3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It fetches only the tip of the base branch. It runs the guard below twice: once for `base.yaml`, which is on `main`, and once for `not-on-main.yaml`, which never exists. It also runs the action once without the guard on that missing file.
+3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It fetches only the tip of the base branch. It runs the guard below three times: for `base.yaml`, which is on `main`; for `not-on-main.yaml`, which never exists; and with a base branch that was not fetched (`no-such-branch`). It also runs the action once without the guard on the missing file.
 
 ## Results
 
-Run on 2026-12-05 on GitHub-hosted `ubuntu-latest` (Ubuntu 26.04), twice: a first run, and a run with the guard. Both ran in the earlier private copy of this repository, so their logs are not public. The workflow runs again on every pull request here.
+Run on 2026-12-05 on GitHub-hosted `ubuntu-latest` (Ubuntu 26.04), twice: a first run, and a run with the guard. Both ran in the earlier private copy of this repository, so their logs are not public. The workflow runs again on every pull request that touches it, and weekly.
 
 All three jobs passed in both runs, so each case behaved as expected.
 
@@ -55,7 +55,7 @@ flags:  --allow-external-refs=false --composed=false
 
 oasdiff follows the `$ref` to the shared `Order` schema, so the removed `total` is reported on both operations that return it.
 
-**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. The action reads files from git inside its container without extra setup, once the base branch has been fetched. In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/4/merge`).
+**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. The action reads files from git inside its container without extra setup once the checkout has `fetch-depth: 0`. In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/4/merge`).
 
 ### Re-run 2026-12-07: the checks now read oasdiff's report
 
@@ -69,6 +69,7 @@ Run 47721192872 on this repository (public), same versions. All three jobs passe
 ##[error]in API POST /orders the `note` request property `type` changed from `string, null` to `integer, null`
 ```
 
+- **Shallow fetch**: checkout with its default depth of 1 plus `git fetch --depth=1` of the base branch tip is enough; the action reads `origin/main:<path>` from that shallow repository.
 - **git-refs**: for `base.yaml`, which is on `main`, the guard said `exists=true`, and the guarded git-ref comparison ran and reported `No breaking changes`. For `not-on-main.yaml` the guard said `exists=false` and printed its notice; the guarded step was `skipped`. The unguarded step failed on loading, with no report:
 
 ```
@@ -120,7 +121,7 @@ In the second run the guard printed the notice, the guarded action step was `ski
 
 - The oasdiff comparison itself: under 1 second per call (step start and end fall within the same second or one second apart).
 - Building the action's Docker image (on `tufin/oasdiff:v1.42.0`) happens once per job: 3 to 6 seconds.
-- Whole job, including checkout: 8 to 13 seconds.
+- Whole job, including checkout: 8 to 14 seconds.
 
 ## Other observations
 
