@@ -57,7 +57,25 @@ oasdiff follows the `$ref` to the shared `Order` schema, so the removed `total` 
 
 **Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. The action reads files from git inside its container without extra setup, once the base branch has been fetched. In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/4/merge`).
 
-### 2. Did OpenAPI 3.1 parse without warnings? Yes.
+### Re-run 2026-12-07: the checks now read oasdiff's report
+
+Run 47721192872 on this repository (public), same versions. All three jobs passed.
+
+- **compatible**: the `breaking` output was `No breaking changes`.
+- **breaking**: the summary was `3 changes: 3 error, 0 warning, 0 info`, and the report file named the three breaks listed above.
+- **OpenAPI 3.1 break** (`breaking-31.yaml`, `note` from `[string, 'null']` to `[integer, 'null']`): caught, summary `1 changes: 1 error, 0 warning, 0 info`:
+
+```
+##[error]in API POST /orders the `note` request property `type` changed from `string, null` to `integer, null`
+```
+
+- **git-refs**: for `base.yaml`, which is on `main`, the guard said `exists=true`, and the guarded git-ref comparison ran and reported `No breaking changes`. For `not-on-main.yaml` the guard said `exists=false` and printed its notice; the guarded step was `skipped`. The unguarded step failed on loading, with no report:
+
+```
+Error: failed to load base spec from "origin/main:s5-oasdiff/not-on-main.yaml": failed to load spec from git revision "origin/main:s5-oasdiff/not-on-main.yaml": fatal: path 's5-oasdiff/not-on-main.yaml' does not exist in 'origin/main'
+```
+
+### 2. Did OpenAPI 3.1 parse without warnings? Yes, and a 3.1 type-array break is caught.
 
 The specs use `openapi: 3.1.0` and a 3.1-only type array (`type: [string, 'null']`). The oasdiff steps printed no parser warning or error. The only warning in the logs comes from the Docker build of the action image (`LegacyKeyValueFormat` in the action's own Dockerfile), which has nothing to do with the specs.
 
