@@ -10,11 +10,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Sub-question 3: the one home-made check. After all migrations, no foreign key may link tables of
+ * After all migrations, no foreign key may link tables of
  * two slices, and every table must carry a slice prefix. Reads pg_catalog, not information_schema,
  * which hides tables the current role does not own.
  */
@@ -22,7 +23,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainer.class)
 class CatalogueTests {
 
-    static final List<String> SLICES = List.of("checkout", "payment", "shipping");
+    static final List<String> SLICES = ApplicationModules.of(ShopApplication.class).stream()
+            .map(module -> module.getIdentifier().toString())
+            .toList();
 
     @Autowired
     JdbcTemplate jdbc;

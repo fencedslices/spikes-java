@@ -8,7 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Sub-question 1: the whole application against PostgreSQL. */
+/** The whole application against PostgreSQL. */
 @SpringBootTest
 @Import(PostgresContainer.class)
 class FullStartupTests {

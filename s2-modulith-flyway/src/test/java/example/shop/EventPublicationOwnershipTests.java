@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Sub-question 4, with spring.modulith.events.jdbc.schema-initialization.enabled left unset. ScriptUtils logs
+ * With spring.modulith.events.jdbc.schema-initialization.enabled left unset. ScriptUtils logs
  * at debug level, so the log shows whether and when the registry runs its own DDL.
  */
 @ExtendWith(OutputCaptureExtension.class)

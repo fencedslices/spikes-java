@@ -9,7 +9,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Sub-question 4, the workaround: set the property to false explicitly, and Flyway alone creates the table. */
+/** With the property set to false explicitly, Flyway alone creates the event table. */
 @SpringBootTest(properties = "spring.modulith.events.jdbc.schema-initialization.enabled=false")
 @Import(PostgresContainer.class)
 class SchemaInitializationOffTests {
