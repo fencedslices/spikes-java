@@ -14,7 +14,7 @@ import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
 
-/** Question 1: from payment's own Gradle module, with the test standing in for checkout. */
+/** Payment started alone, with the test publishing checkout's event. */
 @ApplicationModuleTest
 @Import(TestDatabase.class)
 class PaymentModuleTest {

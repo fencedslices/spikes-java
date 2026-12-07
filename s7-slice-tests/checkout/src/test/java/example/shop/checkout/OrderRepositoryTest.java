@@ -13,7 +13,7 @@ import org.springframework.modulith.test.ModuleTestExecution;
 import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.context.transaction.TestTransaction;
 
-/** Questions 2, 4 and 6: checkout's repository test with Modulith's module slicing. */
+/** Checkout's repository test with Modulith's module slicing. */
 @DataJdbcTest
 @ModuleSlicing
 @Import(TestDatabase.class)

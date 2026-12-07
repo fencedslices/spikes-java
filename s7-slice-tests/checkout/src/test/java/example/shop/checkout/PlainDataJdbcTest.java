@@ -8,7 +8,7 @@ import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Question 2(b): without @ModuleSlicing, Modulith's Flyway strategy still runs. */
+/** Without @ModuleSlicing, Modulith's per-module Flyway still runs. */
 @DataJdbcTest
 @Import(TestDatabase.class)
 class PlainDataJdbcTest {

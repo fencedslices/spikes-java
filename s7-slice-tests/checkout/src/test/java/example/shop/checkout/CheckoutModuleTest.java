@@ -13,7 +13,7 @@ import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
 
-/** Question 1: modules seen from the test-only application class, and a module test inside the slice. */
+/** The modules seen from the test-only application class, and checkout started alone. */
 @ApplicationModuleTest
 @Import(TestDatabase.class)
 class CheckoutModuleTest {
