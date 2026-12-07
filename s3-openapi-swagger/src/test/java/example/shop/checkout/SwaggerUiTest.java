@@ -66,7 +66,7 @@ class SwaggerUiTest {
         }
     }
 
-    /** The research expects Swagger UI to disappear together with the generated docs. */
+    /** With the generated docs switched off, Swagger UI disappears too. */
     @Nested
     @SpringBootTest(properties = "springdoc.api-docs.enabled=false")
     @AutoConfigureMockMvc

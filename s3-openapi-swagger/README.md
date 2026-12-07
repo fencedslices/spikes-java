@@ -6,7 +6,7 @@
 
 **Run on** 2026-12-05, macOS, OpenJDK 25.0.2, Gradle 9.9.3 (shared wrapper). Re-run on 2026-12-07 after review, adding the browser check in 6, the output in 7 and an HTTP test.
 
-**Overall result: works.** Every sub-question below works as R1 and R4 describe, including Swagger UI rendering the committed file in Chrome. There are four small caveats: the generated code needs springdoc's annotations on the class path (see 1), a Gradle deprecation warning from the generator plugin, a `/v3/api-docs` that differs from the committed file, and a missing required list that the generated record turns into an empty list.
+**Overall result: works.** Every sub-question below works as R1 and R4 describe, including Swagger UI rendering the committed file in Chrome (a manual try, see 6). There are four small caveats: the generated code needs springdoc's annotations on the class path (see 1), a Gradle deprecation warning from the generator plugin, a `/v3/api-docs` that differs from the committed file, and a missing required list that the generated record turns into an empty list.
 
 ## What is in the spike
 
@@ -16,7 +16,8 @@
 | `build.gradle.kts` | The `openApiGenerate` settings, and `sourceSets.main { java.srcDir(tasks.openApiGenerate) }`. |
 | `src/main/java/.../OrdersController.java` | The hand-written `@RestController implements OrdersApi`, with an in-memory map. |
 | `src/test/java/.../OrdersApiTest.java` | Both operations, plus 400 cases, through the controller. |
-| `src/test/java/.../SwaggerUiTest.java` | Swagger UI with `url`, with `urls[0]`, and with `springdoc.api-docs.enabled=false`. |
+| `src/test/java/.../SwaggerUiTest.java` | Swagger UI with `url`, with `urls[0]`, and with `springdoc.api-docs.enabled=false` (MockMvc). |
+| `src/test/java/.../SwaggerUiOverHttpTest.java` | Swagger UI's page, scripts and the contract over real HTTP on a random port. |
 
 Generated code goes to `build/generated/openapi` and is not committed.
 
@@ -32,20 +33,20 @@ Generated code goes to `build/generated/openapi` and is not committed.
 
 All versions are in `gradle/libs.versions.toml`, so Dependabot proposes updates and CI re-runs the spike.
 
-Generator settings, as in R1: `generatorName = "spring"`, `library = "spring-boot"`, `interfaceOnly`, `useSpringBoot4`, `useJackson3`, `useTags`, `skipDefaultInterface`, `hideGenerationTimestamp`, `useRecords` all `true`, `openApiNullable=false`, `cleanupOutput = true`, packages `example.shop.checkout.api` and `example.shop.checkout.api.model`. One setting was added: `configPackage = example.shop.checkout.api.configuration`. Without it the generator writes an `EnumConverterConfiguration` into `org.openapitools.configuration`, which is outside the slice's package, so component scanning does not find it.
+Generator settings, as in R1: `generatorName = "spring"`, `library = "spring-boot"`, `interfaceOnly`, `useSpringBoot4`, `useJackson3`, `useTags`, `skipDefaultInterface`, `hideGenerationTimestamp`, `useRecords` all `true`, `openApiNullable=false`, `cleanupOutput = true`, packages `example.shop.checkout.api` and `example.shop.checkout.api.model`. One setting was added: `configPackage = example.shop.checkout.api.configuration`. Without it the generator writes an `EnumConverterConfiguration` into `org.openapitools.configuration`, which is outside the slice's package, so component scanning does not find it (**manual try**, 2026-12-05: generated without `configPackage` and looked at the output; a build that must produce the wrong package cannot stay in CI).
 
-One change from the plugin's older documentation: in 7.28.0, `inputSpec` and `outputDir` are lazy file properties. Assigning a `String` path fails to compile in the Kotlin DSL (`Argument type mismatch: actual type is 'String!', but 'Provider<File>' was expected`). Pass `layout.projectDirectory.file(...)` and `layout.buildDirectory.dir(...)` instead.
+One change from the plugin's older documentation: in 7.28.0, `inputSpec` and `outputDir` are lazy file properties. Assigning a `String` path fails to compile in the Kotlin DSL (**manual try**, 2026-12-05; a build file that must not compile cannot stay in CI) (`Argument type mismatch: actual type is 'String!', but 'Provider<File>' was expected`). Pass `layout.projectDirectory.file(...)` and `layout.buildDirectory.dir(...)` instead.
 
 ## Results
 
 ### 1. Generate and compile on Java 25, Spring Framework 7, Jackson 3, Bean Validation: works
 
-`./gradlew --project-dir s3-openapi-swagger compileJava` generated and compiled with no compiler warnings. CI compiles the generated code on every run; what the generated files contain and what the generator logs, below, is a **manual try** (2026-12-05), read in the output and the log. Generated files: `OrdersApi.java`, `ApiUtil.java`, `configuration/EnumConverterConfiguration.java`, `model/{Order, OrderItem, PlaceOrderRequest, OrderStatus}.java`, plus a `pom.xml`, a `README.md` and `.openapi-generator/` metadata, which the build ignores.
+`./gradlew --project-dir s3-openapi-swagger compileJava` generated and compiled with no compiler warnings. CI compiles the generated code on every run; what the generated files contain and what the generator logs, below, is a **manual try** (2026-12-05), read in the output and the log; no check reads generated sources or log lines in this build. Generated files: `OrdersApi.java`, `ApiUtil.java`, `configuration/EnumConverterConfiguration.java`, `model/{Order, OrderItem, PlaceOrderRequest, OrderStatus}.java`, plus a `pom.xml`, a `README.md` and `.openapi-generator/` metadata, which the build ignores.
 
 - **Records:** `Order`, `OrderItem` and `PlaceOrderRequest` became `public record`s. `OrderStatus` is an `enum`, as expected. No model stayed a class, so the generator logged no fallback reason. A `--info` run had no line about records. Seeing the fallback log would need a schema that uses oneOf, anyOf or inheritance, which this contract does not have.
 - **Bean Validation:** the constraints arrive as `@NotNull`, `@Size(min = 1)`, `@Min(value = 1)` and `List<@Valid OrderItem>` on the record components. The interface has `@Validated`, and `@Valid @RequestBody` on the body.
 - **Jackson 3:** the models use `com.fasterxml.jackson.annotation.*`. Jackson 3 kept the annotations package, so this is correct.
-- **Swagger annotations:** the generated interface and models import `io.swagger.v3.oas.annotations.*` (`@Operation`, `@Schema`, `@Tag` and others). Only `springdoc-openapi-starter-webmvc-ui` brings them here, so a slice without springdoc does not compile. A slice that generates code needs springdoc, or `io.swagger.core.v3:swagger-annotations` on its own.
+- **Swagger annotations:** the generated interface and models import `io.swagger.v3.oas.annotations.*` (`@Operation`, `@Schema`, `@Tag` and others). Only `springdoc-openapi-starter-webmvc-ui` brings them here, so a slice without springdoc does not compile (**manual try**, 2026-12-07 in a review: removing the springdoc dependency fails `compileJava`; a build that must not compile cannot stay in CI). A slice that generates code needs springdoc, or `io.swagger.core.v3:swagger-annotations` on its own.
 - **Things to know:**
   - The models import `org.springframework.lang.Nullable`, which Spring Framework 7 deprecates in favour of JSpecify. The import is unused, so javac does not warn.
   - The generator logs two notices on every run: `'generateJsonIncludeAnnotations' is not set. Defaulting to false` and the same for `'generateJsonSetterNullsAnnotations'`. Setting both explicitly would silence them.
@@ -87,7 +88,7 @@ cp -R s3-openapi-swagger/build/generated/openapi /tmp/gen2
 diff -r /tmp/gen1 /tmp/gen2
 ```
 
-`diff -r` printed nothing: all 12 files were byte-identical (**manual try**, 2026-12-05: two clean generations compared by hand; no check compares them in CI). `hideGenerationTimestamp=true` keeps dates out. The only version stamp is `Generator version: 7.28.0` in `@Generated`, which changes only with a generator upgrade.
+`diff -r` printed nothing: all 12 files were byte-identical (**manual try**, 2026-12-05: two clean generations compared by hand. A CI check would need a second generation task and a comparison step; this spike leaves that out to stay small, the owner's call). `hideGenerationTimestamp=true` keeps dates out. The only version stamp is `Generator version: 7.28.0` in `@Generated`, which changes only with a generator upgrade.
 
 ### 5. Test through the hand-written controller: works (MockMvc, with `MockMvcTester`)
 
@@ -96,7 +97,7 @@ diff -r /tmp/gen1 /tmp/gen2
 - `POST /orders` with one item gives 201, a `Location` header and `"status": "PLACED"`. A `GET` of that `Location` gives 200 with the same `orderId`.
 - `GET /orders/{unknown uuid}` gives 404, through `ResponseEntity.ofNullable`.
 - These requests give 400: `quantity: 0` (`@Min`), `items: []` (`@Size(min = 1)`), and `/orders/not-a-uuid` (type conversion).
-- A body of `{}` also gives 400, but not because of `@NotNull`. The generated `PlaceOrderRequest` record has a compact constructor that replaces a missing list with an empty `ArrayList` (the test asserts `new PlaceOrderRequest(null).items()` is empty), so `@Size(min = 1)` rejects it. A required list without `minItems` would therefore let a missing list through as empty: **manual try** (2026-12-07, in a review): with `minItems: 1` removed from the contract, `POST /orders` with `{}` answered 201. A test for it would need a second contract, so the committed one keeps `minItems`. It is worth knowing for the blueprint.
+- A body of `{}` also gives 400, but not because of `@NotNull`. The generated `PlaceOrderRequest` record has a compact constructor that replaces a missing list with an empty `ArrayList` (the test asserts `new PlaceOrderRequest(null).items()` is empty), so `@Size(min = 1)` rejects it. A required list without `minItems` would therefore let a missing list through as empty: **manual try** (2026-12-07, in a review): with `minItems: 1` removed from the contract, `POST /orders` with `{}` answered 201. A CI test for it would need a second contract and a second generation task; this spike leaves that out to stay small, the owner's call. The committed contract keeps `minItems`. It is worth knowing for the blueprint.
 
 `skipDefaultInterface=true` does what R1 says: the interface methods have no bodies, so a controller that leaves out an operation does not compile (**manual try**, 2026-12-05: a code change that must not compile cannot stay in CI).
 
@@ -115,7 +116,7 @@ With `springdoc.swagger-ui.url=/contracts/checkout.yaml` in `application.propert
 
 Since 2026-12-07 `SwaggerUiOverHttpTest` checks the served part over real HTTP on a random port: `/swagger-ui.html` redirects to `/swagger-ui/index.html`, which loads `swagger-ui-bundle.js` and `swagger-initializer.js`; the initializer names `"/contracts/checkout.yaml"`; and the contract is served as `application/octet-stream`, byte for byte.
 
-Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. **Manual try** for the rendering, because it needs a browser that runs Swagger UI's JavaScript, and this build has no browser test kit: on 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
+Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. **Manual try** for the rendering, because it needs a browser that runs Swagger UI's JavaScript; adding a browser test kit to this build would make the spike much larger, the owner's call: on 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
 
 ```
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=10000 \
