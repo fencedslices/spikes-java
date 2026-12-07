@@ -18,7 +18,7 @@ Small, separate tries of one option each, made before the option goes into the F
 
 ## Running a spike
 
-Each spike is its own Gradle build in a folder named `sN-topic`, run with the shared wrapper: `./gradlew --project-dir s1-gradle-layout check`. It needs JDK 25, and Docker for spikes that use Testcontainers. CI runs every spike on each pull request and once a week. Dependabot is set up to propose version updates for the shared wrapper and for each spike's build, so a new version re-runs the spike; no such update has been seen yet.
+Each spike is its own Gradle build in a folder named `sN-topic`, run with the shared wrapper: `./gradlew --project-dir s1-gradle-layout check`. It needs JDK 25, and Docker for spikes that use Testcontainers. CI runs every spike on each pull request and once a week. Dependabot is set up to propose version updates for the shared wrapper (through the empty root build, which exists only for that) and for each spike's build, so a new version re-runs the spike; no such update has been seen yet.
 
 ## Spikes
 

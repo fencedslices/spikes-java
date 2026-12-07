@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: spikes-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # keep main and weekly results
 
 jobs:
   spikes:
