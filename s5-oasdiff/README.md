@@ -55,7 +55,7 @@ flags:  --allow-external-refs=false --composed=false
 
 oasdiff follows the `$ref` to the shared `Order` schema, so the removed `total` is reported on both operations that return it.
 
-**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. In that first run the checkout had `fetch-depth: 0`. Since 2026-12-07 the workflow checks out with the default depth of 1 plus a shallow fetch of the base branch, and the git-refs job still runs this comparison and asserts the three breaks (step `refs-break`). In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/<n>/merge`).
+**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. In that first run the checkout had `fetch-depth: 0`. Since 2026-12-07 the workflow checks out with the default depth of 1 plus a shallow fetch of the base branch, and the git-refs job still runs this comparison and asserts the three breaks (step `refs-break`; run 47773198393: `git refs, base -> breaking: failure, 3 changes: 3 error, 0 warning, 0 info`). In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/<n>/merge`).
 
 ### Re-run 2026-12-07: the checks now read oasdiff's report
 
