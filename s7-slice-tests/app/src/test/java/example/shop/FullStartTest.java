@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Cross-slice: the whole application, its schema, the S2 catalogue check, and an order that reaches payment. */
+/** Cross-slice: the whole application, its schema, the catalogue check for slice-prefixed tables and cross-slice foreign keys, and an order that reaches payment. */
 @SpringBootTest
 @Import(TestDatabase.class)
 class FullStartTest {
