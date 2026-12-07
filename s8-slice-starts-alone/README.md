@@ -1,6 +1,6 @@
 # s8: A slice starts alone, with its own configuration
 
-Run on 2026-12-07, macOS, JDK 25.0.2, Docker 29.5.2.
+Run on 2026-12-07, macOS, JDK 25.0.2, Docker 29.5.2. Re-run the same day after review, adding a CI test for starting alone.
 
 ## Question
 
@@ -52,7 +52,7 @@ $ ./gradlew --project-dir s8-slice-starts-alone check
 BUILD SUCCESSFUL in 17s
 ```
 
-10 tests pass; none is disabled.
+11 tests pass; none is disabled.
 
 ### 1. Starting a slice alone: works, both ways
 
@@ -78,13 +78,13 @@ Migrating schema "public" to version "1 - payment charge"
 Started TestPaymentApplication in 7.116 seconds (process running for 7.456)
 ```
 
-Both were stopped by hand after the `Started` line. Starting is checked by hand; no test covers it.
+Both were stopped by hand after the `Started` line (**manual try**, 2026-12-07). Since then `StartsAloneTest` in payment checks the plain start in CI: it runs `TestPaymentApplication`'s `main` in a JVM of its own, on payment's test class path, as `runAlone` does, and expects the two migrations, `Started TestPaymentApplication` and exit code 0 within 60 seconds. To let the JVM exit by itself, it passes `--spring.modulith.moments.enabled=false` and `--spring.task.execution.pool.keep-alive=1s` (the two threads S1 found). `bootTestRun` stays a **manual try**: running a Gradle task from a test would start a second Gradle build inside the first.
 
-The PostgreSQL container comes in through `@Import(TestDatabase.class)` on each test application class, from `shared-schema`'s test fixtures, both in tests and when the slice is started. Removing the `@Import` makes that slice's tests fail.
+The PostgreSQL container comes in through `@Import(TestDatabase.class)` on each test application class, from `shared-schema`'s test fixtures, both in tests and when the slice is started. Removing the `@Import` makes that slice's tests fail (**manual try**, 2026-12-07 in a review; a removed import cannot stay in CI).
 
 ### 2. `bootJar` in a slice: fails without a main class; turning it off works
 
-With `bootJar` left on in `shop.slice-boot`:
+With `bootJar` left on in `shop.slice-boot` (CI guards this: `check` depends on `assemble`, see below):
 
 ```
 $ ./gradlew --project-dir s8-slice-starts-alone :checkout:assemble
@@ -120,7 +120,7 @@ One blind spot: `app`'s tests get `shared-schema` through its test fixtures anyw
 
 Checkout's test `application.yml` imports `checkout.yml` (500) and sets `max-rows: 100` in the same document. `CheckoutModuleTest.theImportedFileOverridesTheImportingDocument` asserts 500, so the import wins, and that `CheckoutProperties.maxItems()` is 50, the default in code.
 
-**Surprise.** In `app`, the first try also put `spring.jdbc.template.max-rows: 1000` in the same document as the import. `FullStartTest` then failed: `expected: 1000 but was: 500`. Spring Boot's reference says so: "Values from the imported `dev.properties` will take precedence over the file that triggered the import" ([External Configuration, Importing Additional Data](https://docs.spring.io/spring-boot/reference/features/external-config.html)). R10 expected the opposite. The same page says later documents in a multi-document file override earlier ones, so `app`'s `application.yml` now has the import in the first document and its own value in a second one after `---`. `FullStartTest.theApplicationsValueWinsOverTheImportedFile` passes with 1000.
+**Surprise.** In `app`, the first try (**manual try**, 2026-12-07; the same-document case is asserted in checkout's test below) also put `spring.jdbc.template.max-rows: 1000` in the same document as the import. `FullStartTest` then failed: `expected: 1000 but was: 500`. Spring Boot's reference says so: "Values from the imported `dev.properties` will take precedence over the file that triggered the import" ([External Configuration, Importing Additional Data](https://docs.spring.io/spring-boot/reference/features/external-config.html)). R10 expected the opposite. The same page says later documents in a multi-document file override earlier ones, so `app`'s `application.yml` now has the import in the first document and its own value in a second one after `---`. `FullStartTest.theApplicationsValueWinsOverTheImportedFile` passes with 1000.
 
 ### 5. No slice `application.*` on `app`'s class path: works
 
@@ -142,5 +142,5 @@ The slices' `application.yml` files are in `src/test/resources` and never reach 
 - **A slice cannot apply the Boot plugin by id alone**; it needs a convention plugin (`shop.slice-boot`), which is one more Kotlin build file. The plain `runAlone` task needs neither the plugin nor `bootJar` settings, so it keeps the Boot plugin in `shop.app` only.
 - **`shared-schema`'s container class is a plain `@Configuration`, not a `@TestConfiguration`**, so its test fixtures need no Spring Boot test library. It sits outside `example.shop`, so component scanning never finds it.
 - **`app`'s tests cannot see a missing `shared-schema` dependency** (see 3); a test checks the packaged jar instead.
-- **The configuration cache is not reused on the second `check` after a clean build**, because `bootJar` and its main-class lookup are now part of `check` and look at the class folders while the entry is stored. The third run reuses it. CI is not affected, since each run starts clean.
+- **The configuration cache is not reused on the second `check` after a clean build**, because `bootJar` and its main-class lookup are now part of `check` and look at the class folders while the entry is stored. The third run reuses it. CI is not affected, since each run starts clean (**manual try**, 2026-12-07; CI never runs a second build).
 - **Only checkout has `@ConfigurationProperties`.** One slice is enough to show a slice prefix with defaults in code; payment has none.
