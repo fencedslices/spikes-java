@@ -13,7 +13,8 @@ Research note R5, "Contract compatibility checks before merge", in fencedslices/
 - `base.yaml`: a small OpenAPI 3.1 checkout API with `POST /orders` and `GET /orders/{orderId}`. The order response has `orderId`, `status` and `total`.
 - `compatible.yaml`: the same API plus an optional response field (`currency`) and a new optional query parameter (`include`).
 - `breaking.yaml`: the same API with `total` removed from the response and the request field `note` made required.
-- `.github/workflows/s5-oasdiff.yml`: three jobs, described below.
+- `breaking-31.yaml`: the same API with the OpenAPI 3.1 type array of `note` changed from `[string, 'null']` to `[integer, 'null']`.
+- `.github/workflows/s5-oasdiff.yml`: three jobs, described below. This spike is a GitHub Actions workflow, not a Gradle build. It runs when a pull request touches it, once a week, and by hand.
 
 ## Versions tried, and why
 
@@ -23,12 +24,11 @@ Research note R5, "Contract compatibility checks before merge", in fencedslices/
 
 ## The workflow
 
-1. **compatible**: compares `base.yaml` with `compatible.yaml` using `fail-on: ERR`. The job should pass.
-2. **breaking**: compares `base.yaml` with `breaking.yaml` using `fail-on: ERR`, with `continue-on-error: true` on that step. The next step fails the job unless the comparison failed, so the job passes only when the break is caught.
-3. **git-refs**: checks out with `fetch-depth: 0` and uses the git-ref form a blueprint would use. It contains:
-   - the unguarded blueprint form, `base: origin/${{ github.base_ref }}:s5-oasdiff/base.yaml` and `revision: HEAD:s5-oasdiff/base.yaml`. In this PR the file does not exist on `main` yet.
-   - the same git-ref form with refs that do exist (`HEAD:…/base.yaml` against `HEAD:…/breaking.yaml`). The job passes only if this catches the break.
-   - a guard step that runs `git cat-file -e origin/<base>:<path>`, followed by the blueprint form again with `if: steps.guard.outputs.exists == 'true'`.
+Each job ends with a step that checks the action's `breaking` output, the text report oasdiff writes. A spec that fails to load also fails the action step, but writes no report, so checking the text tells a caught break from a broken setup.
+
+1. **compatible**: compares `base.yaml` with `compatible.yaml` using `fail-on: ERR`. The job passes only if the report is `No breaking changes`.
+2. **breaking**: compares `base.yaml` with `breaking.yaml`, and `base.yaml` with `breaking-31.yaml`, using `fail-on: ERR` with `continue-on-error: true`. The job passes only if both steps failed and the report names each expected break.
+3. **git-refs**: the git-ref form a blueprint would use (`base: origin/<base branch>:<path>`, `revision: HEAD:<path>`). It fetches only the tip of the base branch. It runs the guard below twice: once for `base.yaml`, which is on `main`, and once for `not-on-main.yaml`, which never exists. It also runs the action once without the guard on that missing file.
 
 ## Results
 
@@ -55,7 +55,7 @@ flags:  --allow-external-refs=false --composed=false
 
 oasdiff follows the `$ref` to the shared `Order` schema, so the removed `total` is reported on both operations that return it.
 
-**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. The action reads files from git inside its container without extra setup once the checkout has `fetch-depth: 0`. In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/4/merge`).
+**Git-ref form** (`HEAD:s5-oasdiff/base.yaml` against `HEAD:s5-oasdiff/breaking.yaml`): the same three errors. The action reads files from git inside its container without extra setup, once the base branch has been fetched. In a pull request, `HEAD` is the merge commit GitHub creates (`refs/pull/4/merge`).
 
 ### 2. Did OpenAPI 3.1 parse without warnings? Yes.
 
@@ -63,7 +63,7 @@ The specs use `openapi: 3.1.0` and a 3.1-only type array (`type: [string, 'null'
 
 ### 3. What happens when the base file does not exist on the base branch? The step fails.
 
-In this PR `s5-oasdiff/base.yaml` is new, so it does not exist on `main`. The unguarded blueprint form failed with:
+When the PR that added this spike ran, `s5-oasdiff/base.yaml` was new, so it did not exist on `main`. The unguarded blueprint form failed with:
 
 ```
 Error: failed to load base spec from "origin/main:s5-oasdiff/base.yaml": failed to load spec from git revision "origin/main:s5-oasdiff/base.yaml": fatal: path 's5-oasdiff/base.yaml' exists on disk, but not in 'origin/main'
@@ -71,20 +71,29 @@ Error: failed to load base spec from "origin/main:s5-oasdiff/base.yaml": failed 
 
 The step's outcome is `failure`, the same outcome a real break produces. With `fail-on: ERR` and no guard, the first pull request of every new slice contract would be blocked.
 
-**What a blueprint workflow should do:** add one shell step that checks whether the contract exists on the base branch, and run the action only when it does:
+**What a blueprint workflow should do:** fetch the base branch, check that it was fetched, then check whether the contract exists on it, and run the action only when it does. A missing base branch is an error, not a reason to skip the check. The base branch name comes in through an environment variable, not as `${{ }}` inside the script:
 
 ```yaml
-- id: guard
-  run: |
-    if git cat-file -e "origin/${{ github.base_ref }}:<path>"; then
-      echo "exists=true" >> "$GITHUB_OUTPUT"
-    else
-      echo "exists=false" >> "$GITHUB_OUTPUT"
-      echo "::notice::<path> is new in this pull request; nothing to compare against"
-    fi
-- if: steps.guard.outputs.exists == 'true'
-  uses: oasdiff/oasdiff-action/breaking@<sha> # v0.2.4
-  with: { base: "origin/${{ github.base_ref }}:<path>", revision: "HEAD:<path>", fail-on: ERR, review: false }
+env:
+  BASE_REF: ${{ github.base_ref || 'main' }}
+steps:
+  - uses: actions/checkout@<sha> # v7.0.1
+  - run: git fetch --no-tags --depth=1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+  - id: guard
+    env:
+      CONTRACT: <path>
+    run: |
+      git rev-parse --verify --quiet "origin/$BASE_REF^{commit}" > /dev/null \
+        || { echo "::error::origin/$BASE_REF was not fetched"; exit 1; }
+      if git cat-file -e "origin/$BASE_REF:$CONTRACT" 2> /dev/null; then
+        echo "exists=true" >> "$GITHUB_OUTPUT"
+      else
+        echo "exists=false" >> "$GITHUB_OUTPUT"
+        echo "::notice::$CONTRACT is new in this pull request; nothing to compare against"
+      fi
+  - if: steps.guard.outputs.exists == 'true'
+    uses: oasdiff/oasdiff-action/breaking@<sha> # v0.2.4
+    with: { base: "origin/${{ env.BASE_REF }}:<path>", revision: "HEAD:<path>", fail-on: ERR, review: false }
 ```
 
 In the second run the guard printed the notice, the guarded action step was `skipped`, and the job stayed green. Do not use `continue-on-error` to get past a missing base: it would also let real breaks through.
@@ -92,10 +101,10 @@ In the second run the guard printed the notice, the guarded action step was `ski
 ### 4. How long does it take?
 
 - The oasdiff comparison itself: under 1 second per call (step start and end fall within the same second or one second apart).
-- Building the action's Docker image (on `tufin/oasdiff:v1.42.0`) happens once per job: 3 to 5 seconds.
+- Building the action's Docker image (on `tufin/oasdiff:v1.42.0`) happens once per job: 3 to 6 seconds.
 - Whole job, including checkout: 8 to 13 seconds.
 
 ## Other observations
 
 - With `review: false` and only `contents: read`, the action posted no comment on the PR (the PR has 0 comments). Its `##[error]` lines still appear as check-run annotations with level `failure`.
-- A compatible change gives no positive message such as "no breaking changes". Success shows only as a green step.
+- A compatible change shows no message in the log; success shows as a green step. The action's `breaking` output still says `No breaking changes`, which the compatible job checks.
