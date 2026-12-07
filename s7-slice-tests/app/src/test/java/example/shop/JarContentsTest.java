@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
+import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -33,7 +34,7 @@ class JarContentsTest {
     }
 
     /** The files in the jar that holds the class. Skipped where an IDE puts class folders on the class path. */
-    private static java.util.List<String> entries(String className) throws Exception {
+    private static List<String> entries(String className) throws Exception {
         var location = new File(Class.forName(className).getProtectionDomain().getCodeSource().getLocation().toURI());
         assumeTrue(location.isFile(), "not a jar: " + location);
         try (var jar = new JarFile(location)) {

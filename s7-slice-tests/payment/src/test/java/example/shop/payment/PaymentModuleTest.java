@@ -1,6 +1,5 @@
 package example.shop.payment;
 
-import org.springframework.util.ClassUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
@@ -14,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
+import org.springframework.util.ClassUtils;
 
 /** Payment started alone, with the test publishing checkout's event. */
 @ApplicationModuleTest

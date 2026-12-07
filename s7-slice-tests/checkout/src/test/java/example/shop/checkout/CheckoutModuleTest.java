@@ -1,6 +1,5 @@
 package example.shop.checkout;
 
-import org.springframework.util.ClassUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
@@ -13,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
+import org.springframework.util.ClassUtils;
 
 /** The modules seen from the test-only application class, and checkout started alone. */
 @ApplicationModuleTest
