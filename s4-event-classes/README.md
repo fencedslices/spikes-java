@@ -118,7 +118,7 @@ The Scenario API was not used. It works for a listener-only module test of `paym
 
 **The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
 
-**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the listener failed with `ERROR: relation "payment_received" does not exist`, read in the test log; the test asserts the `FAILED` status). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
+**Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the test asserts the `FAILED` status; the listener's error, `ERROR: relation "payment_received" does not exist`, is a **manual try**, 2026-12-07, read in the test log, because the test does not capture the log). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
 
 ```
 republished after restart: {status=COMPLETED, completion_attempts=2}
@@ -157,7 +157,7 @@ The document passes. A copy with `action` removed from the operation and a typo 
 /operations/publishOrderPlaced: required property 'action' not found
 ```
 
-Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and the document still passes (a channel reference to a missing message would pass the same way, **manual try**, read in the validator's behaviour), and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
+Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and a channel's message at `#/components/messages/Missing`; both documents still pass. The same payload node with a structural error (`$ref: 5`) fails, so the node is checked, only not followed, and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
 ## Summary
 
