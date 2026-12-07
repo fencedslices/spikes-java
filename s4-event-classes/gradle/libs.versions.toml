@@ -1,0 +1,15 @@
+[versions]
+spring-boot = "4.2.0"
+spring-modulith = "2.2.0"
+jsonschema2pojo = "1.3.3"
+json-schema-validator = "3.0.9"
+asyncapi-specs = "6.11.1"
+
+[libraries]
+spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
+json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
+asyncapi-specs = { module = "org.webjars.npm:asyncapi__specs", version.ref = "asyncapi-specs" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+jsonschema2pojo = { id = "org.jsonschema2pojo", version.ref = "jsonschema2pojo" }
