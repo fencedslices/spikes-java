@@ -52,7 +52,7 @@ All 10 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 2, `Modular
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
-`org.gradle.configuration-cache=true` is set in `gradle.properties`. CI runs one `check` per job, and a configuration cache problem would fail it, because Gradle fails the build on one by default. The reuse below, the warnings and the generated code listed after it are a **manual try** (2026-12-05), read in the output and in the generated class. After `clean`, two runs of `check`:
+`org.gradle.configuration-cache=true` is set in `gradle.properties`. CI runs one `check` per job, and a configuration cache problem would fail it, because Gradle fails the build on one by default. The reuse below, the warnings and the generated code listed after it are a **manual try** (2026-12-05), read in the output and in the generated class; CI never runs a second build, and no check reads generated sources or warnings. After `clean`, two runs of `check`:
 
 ```
 $ ./gradlew --project-dir s4-event-classes check
@@ -98,7 +98,7 @@ The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extensi
   o ….PaymentListener
 ```
 
-The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`. Since 2026-12-07 `CompileFenceTest` in payment checks it in CI: it compiles two probe classes with the JDK's compiler API (`javax.tools.ToolProvider`) against payment's own compile class path, which Gradle hands to the test. One that uses `example.shop.checkout.OrderPlaced` compiles; one that uses `example.shop.checkout.internal.Checkout` fails with `package example.shop.checkout.internal does not exist`. With payment depending on `:checkout` instead, the test fails.
+The test asserts exactly two modules (`checkout`, `payment`); `OrderPlaced` is in `checkout` and exposed (base package); `Checkout` is in `checkout` and not exposed (`internal`); `payment` depends directly on `checkout`. The test also checks where the two classes come from: `OrderPlaced` from a file ending in `checkout-api.jar`, `Checkout` from one ending in `checkout.jar`. `modules.verify()` passes. The compile fence holds: `./gradlew --project-dir s4-event-classes :payment:dependencies --configuration compileClasspath` lists only `project ':checkout-api'`. Since 2026-12-07 `CompileFenceTest` in payment checks it in CI: it compiles two probe classes with the JDK's compiler API (`javax.tools.ToolProvider`) against payment's own compile class path, which Gradle hands to the test. One that uses `example.shop.checkout.OrderPlaced` compiles; one that uses `example.shop.checkout.internal.Checkout` fails with `package example.shop.checkout.internal does not exist`. With payment depending on `:checkout` instead, the test fails (**manual try**, 2026-12-07; a broken dependency cannot stay in CI).
 
 ### 3. End to end on PostgreSQL: works
 
@@ -112,7 +112,7 @@ event_publication row: {id=544a72b5-…, listener_id=example.shop.payment.Paymen
   status=COMPLETED, completion_attempts=1, last_resubmission_date=2026-12-05 18:10:38.837106}
 ```
 
-One thing learned: a `static @Container` field stops PostgreSQL before Spring closes the context at JVM exit. The registry then tries to reach the database on shutdown and fails (`Invocation of destroy method failed on bean with name 'eventPublicationRegistry': CannotCreateTransactionException`); in the first run the build waited about 30 seconds for Hikari, and a later run showed the error without the same wait. Declaring the container as a `@Bean @ServiceConnection` in a `@TestConfiguration` ties it to the context and removes the wait; the log then ends with `DefaultEventPublicationRegistry : No publications outstanding!`.
+One thing learned (**manual try**, 2026-12-05; the setup it describes is no longer in the code, which uses the fix): a `static @Container` field stops PostgreSQL before Spring closes the context at JVM exit. The registry then tries to reach the database on shutdown and fails (`Invocation of destroy method failed on bean with name 'eventPublicationRegistry': CannotCreateTransactionException`); in the first run the build waited about 30 seconds for Hikari, and a later run showed the error without the same wait. Declaring the container as a `@Bean @ServiceConnection` in a `@TestConfiguration` ties it to the context and removes the wait; the log then ends with `DefaultEventPublicationRegistry : No publications outstanding!`.
 
 The Scenario API was not used. It works for a listener-only module test of `payment`, which publishes `OrderPlaced` itself (spike S7 does this). This test needs both slices in one application, so it uses Awaitility on a full `@SpringBootTest`.
 
@@ -157,7 +157,7 @@ The document passes. A copy with `action` removed from the operation and a typo 
 /operations/publishOrderPlaced: required property 'action' not found
 ```
 
-Limits: this checks the structure only. It does not resolve `$ref`s (a wrong path to a payload schema, or a channel reference to a missing message, passes), and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema.
+Limits: this checks the structure only. It does not resolve `$ref`s (a wrong path to a payload schema, or a channel reference to a missing message, passes), and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
 ## Summary
 

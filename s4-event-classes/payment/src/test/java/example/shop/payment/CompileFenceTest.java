@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
@@ -37,6 +38,6 @@ class CompileFenceTest {
                     List.of("-classpath", System.getProperty("payment.compile.classpath"), "-d", dir.toString()),
                     null, files.getJavaFileObjects(file)).call();
         }
-        return diagnostics.getDiagnostics().stream().map(d -> d.getMessage(null)).toList();
+        return diagnostics.getDiagnostics().stream().map(d -> d.getMessage(Locale.ENGLISH)).toList();
     }
 }
