@@ -2,28 +2,49 @@ name: s5-oasdiff
 
 on:
   pull_request:
+    paths:
+      - "s5-oasdiff/**"
+      - ".github/workflows/s5-oasdiff.yml"
+  schedule:
+    - cron: "0 5 * * 1" # weekly, like the Gradle spikes
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: s5-oasdiff-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_REF: ${{ github.base_ref || 'main' }}
+
 jobs:
   compatible:
-    name: base -> compatible (expect pass)
+    name: base -> compatible (expect no break)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: oasdiff breaking, base -> compatible
+        id: diff
         uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: s5-oasdiff/base.yaml
           revision: s5-oasdiff/compatible.yaml
           fail-on: ERR
           review: false
+      - name: Pass only if oasdiff reported no break
+        env:
+          REPORT: ${{ steps.diff.outputs.breaking }}
+        run: |
+          printf '%s\n' "$REPORT"
+          test "$REPORT" = "No breaking changes"
 
   breaking:
-    name: base -> breaking (expect the break to be caught)
+    name: base -> breaking (expect the breaks to be reported)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: oasdiff breaking, base -> breaking
@@ -35,64 +56,125 @@ jobs:
           revision: s5-oasdiff/breaking.yaml
           fail-on: ERR
           review: false
-      - name: Pass only if the break was caught
+          output-to-file: breaking-report.txt
+      - name: oasdiff breaking, base -> OpenAPI 3.1 type-array change
+        id: diff31
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: s5-oasdiff/base.yaml
+          revision: s5-oasdiff/breaking-31.yaml
+          fail-on: ERR
+          review: false
+          output-to-file: breaking-31-report.txt
+      # A spec that fails to load also fails the step, but writes no report.
+      # Checking the report tells a caught break from a broken setup. The
+      # `breaking` output holds only the summary line; the full report is in
+      # the file from `output-to-file`.
+      - name: Pass only if the expected breaks were reported
+        env:
+          OUTCOME: ${{ steps.diff.outcome }}
+          SUMMARY: ${{ steps.diff.outputs.breaking }}
+          OUTCOME_31: ${{ steps.diff31.outcome }}
+          SUMMARY_31: ${{ steps.diff31.outputs.breaking }}
         run: |
-          echo "comparison outcome: ${{ steps.diff.outcome }}"
-          test "${{ steps.diff.outcome }}" = "failure"
+          cat breaking-report.txt breaking-31-report.txt
+          test "$OUTCOME" = failure
+          test "$SUMMARY" = "3 changes: 3 error, 0 warning, 0 info"
+          grep -F 'the request property `note` became required' breaking-report.txt
+          grep -F 'removed the required property `total` from the response with the `201` status' breaking-report.txt
+          grep -F 'removed the required property `total` from the response with the `200` status' breaking-report.txt
+          test "$OUTCOME_31" = failure
+          test "$SUMMARY_31" = "1 changes: 1 error, 0 warning, 0 info"
+          grep -F 'the `note` request property `type` changed from `string, null` to `integer, null`' breaking-31-report.txt
 
   git-refs:
-    name: git-ref form, as a blueprint would use it
+    name: git-ref form with the guard, as a blueprint would use it
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      # The blueprint form. In this PR the file does not exist on the base
-      # branch yet, so this records how oasdiff treats a missing base.
-      - name: oasdiff, base branch -> HEAD (base file may be missing)
-        id: missing
-        continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
-        with:
-          base: origin/${{ github.base_ref || 'main' }}:s5-oasdiff/base.yaml
-          revision: HEAD:s5-oasdiff/base.yaml
-          fail-on: ERR
-          review: false
-      # The same git-ref form with refs that do exist, to show it reads
-      # files from git and still catches the break.
-      - name: oasdiff, HEAD base.yaml -> HEAD breaking.yaml
-        id: refs
-        continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
-        with:
-          base: HEAD:s5-oasdiff/base.yaml
-          revision: HEAD:s5-oasdiff/breaking.yaml
-          fail-on: ERR
-          review: false
-      # The guard a blueprint workflow would use: run the comparison only
-      # when the contract already exists on the base branch.
-      - name: Does the contract exist on the base branch?
+      # Only the tip of the base branch is needed, not the whole history.
+      - name: Fetch the base branch
+        run: git fetch --no-tags --depth=1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+      # The guard a blueprint workflow would use. A missing base branch is an
+      # error; only a contract that is not on the base branch yet is skipped.
+      - name: Guard for a contract that exists on the base branch
         id: guard
-        run: |
-          if git cat-file -e "origin/${{ github.base_ref || 'main' }}:s5-oasdiff/base.yaml"; then
+        env:
+          CONTRACT: s5-oasdiff/base.yaml
+        run: &guard |
+          git rev-parse --verify --quiet "origin/$BASE_REF^{commit}" > /dev/null \
+            || { echo "::error::origin/$BASE_REF was not fetched"; exit 1; }
+          if git cat-file -e "origin/$BASE_REF:$CONTRACT" 2> /dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::s5-oasdiff/base.yaml is new in this pull request; nothing to compare against"
+            echo "::notice::$CONTRACT is new in this pull request; nothing to compare against"
           fi
       - name: oasdiff, base branch -> HEAD (guarded)
         id: guarded
         if: steps.guard.outputs.exists == 'true'
         uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
-          base: origin/${{ github.base_ref || 'main' }}:s5-oasdiff/base.yaml
+          base: origin/${{ env.BASE_REF }}:s5-oasdiff/base.yaml
           revision: HEAD:s5-oasdiff/base.yaml
           fail-on: ERR
           review: false
-      - name: Record outcomes
+      # The same guard for a contract that never exists on the base branch.
+      - name: Guard for a contract that is not on the base branch
+        id: guard-new
+        env:
+          CONTRACT: s5-oasdiff/not-on-main.yaml
+        run: *guard
+      - name: oasdiff, base branch -> HEAD (guarded, new contract)
+        id: guarded-new
+        if: steps.guard-new.outputs.exists == 'true'
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: origin/${{ env.BASE_REF }}:s5-oasdiff/not-on-main.yaml
+          revision: HEAD:s5-oasdiff/base.yaml
+          fail-on: ERR
+          review: false
+      # The guard fails when the base branch was not fetched, instead of skipping.
+      - name: Guard with a base branch that was not fetched
+        id: guard-unfetched
+        continue-on-error: true
+        env:
+          BASE_REF: no-such-branch
+          CONTRACT: s5-oasdiff/base.yaml
+        run: *guard
+      # Without the guard, a contract that is new fails the same way a break does.
+      - name: oasdiff, base branch -> HEAD (unguarded, new contract)
+        id: unguarded-new
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: origin/${{ env.BASE_REF }}:s5-oasdiff/not-on-main.yaml
+          revision: HEAD:s5-oasdiff/base.yaml
+          fail-on: ERR
+          review: false
+      - name: Pass only if each case behaved as expected
+        env:
+          EXISTS: ${{ steps.guard.outputs.exists }}
+          GUARDED: ${{ steps.guarded.outcome }}
+          GUARDED_REPORT: ${{ steps.guarded.outputs.breaking }}
+          EXISTS_NEW: ${{ steps.guard-new.outputs.exists }}
+          GUARDED_NEW: ${{ steps.guarded-new.outcome }}
+          UNGUARDED_NEW: ${{ steps.unguarded-new.outcome }}
+          UNGUARDED_NEW_REPORT: ${{ steps.unguarded-new.outputs.breaking }}
+          UNFETCHED: ${{ steps.guard-unfetched.outcome }}
+          UNFETCHED_EXISTS: ${{ steps.guard-unfetched.outputs.exists }}
         run: |
-          echo "contract exists on base branch: ${{ steps.guard.outputs.exists }}"
-          echo "unguarded missing-base step outcome: ${{ steps.missing.outcome }}"
-          echo "guarded step outcome: ${{ steps.guarded.outcome }}"
-          echo "git-ref break step outcome: ${{ steps.refs.outcome }}"
-          test "${{ steps.refs.outcome }}" = "failure"
+          echo "existing contract: exists=$EXISTS, guarded step $GUARDED, report: $GUARDED_REPORT"
+          echo "new contract: exists=$EXISTS_NEW, guarded step $GUARDED_NEW, unguarded step $UNGUARDED_NEW"
+          test "$EXISTS" = true
+          test "$GUARDED" = success
+          test "$GUARDED_REPORT" = "No breaking changes"
+          test "$EXISTS_NEW" = false
+          test "$GUARDED_NEW" = skipped
+          test "$UNGUARDED_NEW" = failure
+          test -z "$UNGUARDED_NEW_REPORT" # a load error, not a reported break
+          echo "unfetched base branch: guard $UNFETCHED, exists='$UNFETCHED_EXISTS'"
+          test "$UNFETCHED" = failure
+          test -z "$UNFETCHED_EXISTS"
