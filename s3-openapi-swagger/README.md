@@ -4,7 +4,7 @@
 
 **Research it comes from.** The blueprint repository (private for now), `docs/research/r1-openapi-generation.md` (R1: Spring server interfaces and models from OpenAPI) and `docs/research/r4-swagger-ui.md` (R4: Swagger UI serving the committed contract), both researched on 2026-12-05. This spike tries their "Open: only a try can tell" points.
 
-**Run on** 2026-12-05, macOS, OpenJDK 25.0.2, Gradle 9.9.3 (shared wrapper). Re-run on 2026-12-07 after review, adding the browser check in 6 and the output in 7.
+**Run on** 2026-12-05, macOS, OpenJDK 25.0.2, Gradle 9.9.3 (shared wrapper). Re-run on 2026-12-07 after review, adding the browser check in 6, the output in 7 and an HTTP test.
 
 **Overall result: works.** Every sub-question below works as R1 and R4 describe, including Swagger UI rendering the committed file in Chrome. There are four small caveats: the generated code needs springdoc's annotations on the class path (see 1), a Gradle deprecation warning from the generator plugin, a `/v3/api-docs` that differs from the committed file, and a missing required list that the generated record turns into an empty list.
 
@@ -40,7 +40,7 @@ One change from the plugin's older documentation: in 7.28.0, `inputSpec` and `ou
 
 ### 1. Generate and compile on Java 25, Spring Framework 7, Jackson 3, Bean Validation: works
 
-`./gradlew --project-dir s3-openapi-swagger compileJava` generated and compiled with no compiler warnings. Generated files: `OrdersApi.java`, `ApiUtil.java`, `configuration/EnumConverterConfiguration.java`, `model/{Order, OrderItem, PlaceOrderRequest, OrderStatus}.java`, plus a `pom.xml`, a `README.md` and `.openapi-generator/` metadata, which the build ignores.
+`./gradlew --project-dir s3-openapi-swagger compileJava` generated and compiled with no compiler warnings. CI compiles the generated code on every run; what the generated files contain and what the generator logs, below, is a **manual try** (2026-12-05), read in the output and the log. Generated files: `OrdersApi.java`, `ApiUtil.java`, `configuration/EnumConverterConfiguration.java`, `model/{Order, OrderItem, PlaceOrderRequest, OrderStatus}.java`, plus a `pom.xml`, a `README.md` and `.openapi-generator/` metadata, which the build ignores.
 
 - **Records:** `Order`, `OrderItem` and `PlaceOrderRequest` became `public record`s. `OrderStatus` is an `enum`, as expected. No model stayed a class, so the generator logged no fallback reason. A `--info` run had no line about records. Seeing the fallback log would need a schema that uses oneOf, anyOf or inheritance, which this contract does not have.
 - **Bean Validation:** the constraints arrive as `@NotNull`, `@Size(min = 1)`, `@Min(value = 1)` and `List<@Valid OrderItem>` on the record components. The interface has `@Validated`, and `@Valid @RequestBody` on the body.
@@ -73,6 +73,8 @@ Configuration cache entry reused.
 
 No configuration cache problems were reported. The second run executed `openApiGenerate` from the reused entry. A plain `check` after that is `5 up-to-date` and also reuses the entry.
 
+**Manual try** (2026-12-05) for the reuse and the warning: CI runs one build per job and does not fail on a deprecation. A configuration cache problem would fail CI, because Gradle fails the build on one by default.
+
 There is one Gradle deprecation warning, and it comes from the plugin, not from this build: `The Configuration.setVisible(boolean) method has been deprecated. This is scheduled to be removed in Gradle 11.` The trace (`-Dorg.gradle.deprecation.trace=true`) points at `OpenApiGeneratorPlugin.kt:70`. It does not break anything on Gradle 9. It needs a fixed plugin before Gradle 11.
 
 ### 4. Determinism: works
@@ -85,7 +87,7 @@ cp -R s3-openapi-swagger/build/generated/openapi /tmp/gen2
 diff -r /tmp/gen1 /tmp/gen2
 ```
 
-`diff -r` printed nothing: all 12 files were byte-identical. `hideGenerationTimestamp=true` keeps dates out. The only version stamp is `Generator version: 7.28.0` in `@Generated`, which changes only with a generator upgrade.
+`diff -r` printed nothing: all 12 files were byte-identical (**manual try**, 2026-12-05: two clean generations compared by hand; no check compares them in CI). `hideGenerationTimestamp=true` keeps dates out. The only version stamp is `Generator version: 7.28.0` in `@Generated`, which changes only with a generator upgrade.
 
 ### 5. Test through the hand-written controller: works (MockMvc, with `MockMvcTester`)
 
@@ -94,9 +96,9 @@ diff -r /tmp/gen1 /tmp/gen2
 - `POST /orders` with one item gives 201, a `Location` header and `"status": "PLACED"`. A `GET` of that `Location` gives 200 with the same `orderId`.
 - `GET /orders/{unknown uuid}` gives 404, through `ResponseEntity.ofNullable`.
 - These requests give 400: `quantity: 0` (`@Min`), `items: []` (`@Size(min = 1)`), and `/orders/not-a-uuid` (type conversion).
-- A body of `{}` also gives 400, but not because of `@NotNull`. The generated `PlaceOrderRequest` record has a compact constructor that replaces a missing list with an empty `ArrayList` (the test asserts `new PlaceOrderRequest(null).items()` is empty), so `@Size(min = 1)` rejects it. A required list without `minItems` would therefore let a missing list through as empty. That last point is read from the generated constructor, not run. It is worth knowing for the blueprint.
+- A body of `{}` also gives 400, but not because of `@NotNull`. The generated `PlaceOrderRequest` record has a compact constructor that replaces a missing list with an empty `ArrayList` (the test asserts `new PlaceOrderRequest(null).items()` is empty), so `@Size(min = 1)` rejects it. A required list without `minItems` would therefore let a missing list through as empty: **manual try** (2026-12-07, in a review): with `minItems: 1` removed from the contract, `POST /orders` with `{}` answered 201. A test for it would need a second contract, so the committed one keeps `minItems`. It is worth knowing for the blueprint.
 
-`skipDefaultInterface=true` does what R1 says: the interface methods have no bodies, so a controller that leaves out an operation does not compile.
+`skipDefaultInterface=true` does what R1 says: the interface methods have no bodies, so a controller that leaves out an operation does not compile (**manual try**, 2026-12-05: a code change that must not compile cannot stay in CI).
 
 ### 6. Swagger UI showing the committed file: works
 
@@ -111,7 +113,9 @@ With `springdoc.swagger-ui.url=/contracts/checkout.yaml` in `application.propert
 /v3/api-docs                        200 application/json
 ```
 
-Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. On 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
+Since 2026-12-07 `SwaggerUiOverHttpTest` checks the served part over real HTTP on a random port: `/swagger-ui.html` redirects to `/swagger-ui/index.html`, which loads `swagger-ui-bundle.js` and `swagger-initializer.js`; the initializer names `"/contracts/checkout.yaml"`; and the contract is served as `application/octet-stream`, byte for byte.
+
+Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. **Manual try** for the rendering, because it needs a browser that runs Swagger UI's JavaScript, and this build has no browser test kit: on 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
 
 ```
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=10000 \
@@ -120,7 +124,7 @@ Swagger UI points at the committed file, and `/v3/api-docs` still exists. `Swagg
 
 The page showed the committed contract: the title `Checkout`, badges `1.0.0` and `OAS 3.1`, the description "Places orders and reads them back.", the tag `orders` with `POST /orders` and `GET /orders/{orderId}`, and the four schemas `PlaceOrderRequest`, `OrderItem`, `Order` and `OrderStatus`. Rendering was checked by hand and by eye; no test covers it.
 
-- **`urls[0]` form:** works. `SwaggerUiTest.UrlsList` sets `urls[0].url=/contracts/checkout.yaml` and `urls[0].name=checkout`, with `url` blanked. `swagger-config` then has `"urls":[{"url":"/contracts/checkout.yaml","name":"checkout"}]`. When `url` is left set as well, `swagger-config` carries both `url` and `urls`, and `swagger-initializer.js` still has `url: "/contracts/checkout.yaml"`. In headless Chrome (2026-12-07, `--dump-dom`) the page then shows the `urls` form: a "Select a definition" list with the one entry `checkout`, and the `Checkout` contract below it. Leaving `url` unset when using `urls` keeps the configuration plain.
+- **`urls[0]` form:** works. `SwaggerUiTest.UrlsList` sets `urls[0].url=/contracts/checkout.yaml` and `urls[0].name=checkout`, with `url` blanked. `swagger-config` then has `"urls":[{"url":"/contracts/checkout.yaml","name":"checkout"}]`. When `url` is left set as well, `swagger-config` carries both `url` and `urls`, and `swagger-initializer.js` still has `url: "/contracts/checkout.yaml"`. In headless Chrome (**manual try**, 2026-12-07, `--dump-dom`, with `--springdoc.swagger-ui.urls[0].url=/contracts/checkout.yaml --springdoc.swagger-ui.urls[0].name=checkout` added to `java -jar`) the page then shows the `urls` form: a "Select a definition" list with the one entry `checkout`, and the `Checkout` contract below it. Leaving `url` unset when using `urls` keeps the configuration plain.
 - **`springdoc.api-docs.enabled=false`:** Swagger UI disappears, as R4 expects. `SwaggerUiTest.ApiDocsDisabled` asserts 404 for `/v3/api-docs`, `/v3/api-docs/swagger-config` and `/swagger-ui/index.html`, and the test passes. The committed file stays reachable at `/contracts/checkout.yaml`, because it is a plain static resource. The three-bean workaround from the springdoc FAQ was not tried; R4 recommends keeping the generated docs on anyway.
 
 ### 7. How close `/v3/api-docs` is to the committed file: close in structure, different in detail
@@ -130,7 +134,7 @@ java -jar s3-openapi-swagger/build/libs/s3-openapi-swagger.jar --server.port=180
 curl -s localhost:18083/v3/api-docs.yaml
 ```
 
-Excerpts from the output (2026-12-07):
+Excerpts from the output (**manual try**, 2026-12-07; comparing the two documents in CI is the drift check of research note R5, not this spike):
 
 ```
 info:
