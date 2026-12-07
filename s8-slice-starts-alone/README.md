@@ -52,7 +52,7 @@ $ ./gradlew --project-dir s8-slice-starts-alone check
 BUILD SUCCESSFUL in 17s
 ```
 
-9 tests pass; none is disabled.
+10 tests pass; none is disabled.
 
 ### 1. Starting a slice alone: works, both ways
 
@@ -112,6 +112,8 @@ payment alone: root history [1 event publication], completed publications 1
 
 The fallbacks R10 planned (a test copy of `__root` in the test fixtures, or in the slice) were not needed.
 
+The shared table meets S7's catalogue rule, under which every table must carry a slice prefix. `event_publication` has none, so it is allowed by name, like `flyway_schema_history`, as S2 did. `FullStartTest.everyTableBelongsToASliceOrToTheSharedEventTable` asserts that every other table carries a slice prefix, that `event_publication` exists, and that no foreign key crosses slices.
+
 One blind spot: `app`'s tests get `shared-schema` through its test fixtures anyway, so they would pass even if `app` lost its own dependency on it, and production would start without `event_publication`. `ModularityTest.thePackagedApplicationCarriesSharedSchema` therefore opens the built `app.jar` and asserts `BOOT-INF/lib/shared-schema.jar`; removing the dependency fails it.
 
 ### 4. Configuration import: loads; but the imported file wins
@@ -140,3 +142,5 @@ The slices' `application.yml` files are in `src/test/resources` and never reach 
 - **A slice cannot apply the Boot plugin by id alone**; it needs a convention plugin (`shop.slice-boot`), which is one more Kotlin build file. The plain `runAlone` task needs neither the plugin nor `bootJar` settings, so it keeps the Boot plugin in `shop.app` only.
 - **`shared-schema`'s container class is a plain `@Configuration`, not a `@TestConfiguration`**, so its test fixtures need no Spring Boot test library. It sits outside `example.shop`, so component scanning never finds it.
 - **`app`'s tests cannot see a missing `shared-schema` dependency** (see 3); a test checks the packaged jar instead.
+- **The configuration cache is not reused on the second `check` after a clean build**, because `bootJar` and its main-class lookup are now part of `check` and look at the class folders while the entry is stored. The third run reuses it. CI is not affected, since each run starts clean.
+- **Only checkout has `@ConfigurationProperties`.** One slice is enough to show a slice prefix with defaults in code; payment has none.
