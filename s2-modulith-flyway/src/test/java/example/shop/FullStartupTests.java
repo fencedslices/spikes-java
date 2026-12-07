@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The whole application against PostgreSQL. */
@@ -36,5 +37,11 @@ class FullStartupTests {
                 .containsExactly("0 << Flyway Baseline >>", "1 payment charge");
         assertThat(Schema.history(jdbc, "flyway_schema_history_shipping"))
                 .containsExactly("0 << Flyway Baseline >>", "1 shipping shipment");
+    }
+
+    @Test
+    void aMigrationFolderWithNoMatchingModuleIsSkipped() {
+        assertThat(new ClassPathResource("db/migration/billing/V1__billing_invoice.sql").exists()).isTrue();
+        assertThat(Schema.tables(jdbc)).doesNotContain("billing_invoice", "flyway_schema_history_billing");
     }
 }
