@@ -1,0 +1,4 @@
+# Same rules as gradle init generates: keep the wrapper scripts runnable on every OS.
+/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
