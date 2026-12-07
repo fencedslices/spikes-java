@@ -48,6 +48,7 @@ src/main/resources/db/migration/__root/V1__event_publication.sql
 src/main/resources/db/migration/checkout/V1__checkout_order.sql
 src/main/resources/db/migration/payment/V1__payment_charge.sql
 src/main/resources/db/migration/shipping/V1__shipping_shipment.sql
+src/test/resources/db/migration/billing/V1__billing_invoice.sql   a folder that matches no module (see Surprises)
 ```
 
 `V1__event_publication.sql` is copied from the Spring Modulith 2.2.0 reference, appendix "Database schemas", PostgreSQL, current (non-legacy) schema. The same text ships in `spring-modulith-events-jdbc-2.2.0.jar` as `schemas/v2/schema-postgresql.sql`.
@@ -135,6 +136,8 @@ Workaround: set `spring.modulith.events.jdbc.schema-initialization.enabled=false
 
 ### 5. Packaged jar with `java -jar`. Works.
 
+**Manual try** (2026-12-05), with the commands below. It needs a PostgreSQL container and the jar started outside the test JVM; no test does that in this spike.
+
 ```
 ./gradlew --project-dir s2-modulith-flyway bootJar
 docker run -d --rm --name s2-pg -e POSTGRES_PASSWORD=spike -p 55432:5432 postgres:18-alpine
@@ -153,9 +156,9 @@ The process did not exit after startup although it has no web server; it was sto
 
 - **`spring-modulith-runtime` is not in the starters.** `spring-modulith-starter-core` and `spring-modulith-starter-jdbc` do not bring it, and without it `flyway-enabled=true` does nothing. The failure is loud, not silent: plain Boot Flyway scans `db/migration` with its sub-folders and stops with `FlywayException: Found more than one migration with version 1`. Add `runtimeOnly("org.springframework.modulith:spring-modulith-runtime")`, as the runtime chapter of the reference says.
 - **Baseline rows in each slice history.** Spring Modulith builds each module's Flyway from Boot's configuration and sets `table(<table>_<module>)`, `baselineVersion("0")` and `baselineOnMigrate(true)` (read in `SpringModulithFlywayMigrationStrategy$SpringModulithFlywayCustomizer`, 2.2.0, with `javap -c`). The schema is never empty when a slice runs (`__root` ran first), so each slice history starts with `0 << Flyway Baseline >>`. Consequences: a slice script numbered `V0` would be skipped, and Boot's `spring.flyway.baseline-*` settings reach only `__root`. Start slice scripts at `V1`.
-- **A migration folder whose name matches no module is skipped without any message.** The test resources hold `db/migration/billing/V1__billing_invoice.sql`, and there is no `billing` package. Spring Modulith runs no Flyway for it, logs nothing, and `billing_invoice` is never created (`FullStartupTests.aMigrationFolderWithNoMatchingModuleIsSkippedSilently`). A typo in a slice's folder name would therefore leave its tables missing, in tests and in production.
+- **A migration folder whose name matches no module is skipped without any message.** The test resources hold `db/migration/billing/V1__billing_invoice.sql`, and there is no `billing` package. Spring Modulith runs no Flyway for it, and `billing_invoice` is never created (`FullStartupTests.aMigrationFolderWithNoMatchingModuleIsSkippedSilently`, which also checks that the file is on the class path). That nothing is logged about it is a **manual try** (2026-12-07, default log level): the shared test context may start in another test class, so this test cannot capture the startup log. The same code path runs in production, so a typo in a slice's folder name would leave its tables missing there too.
 - **`__root` uses Boot's settings unchanged.** It ran on the empty schema, logged `All configured schemas are empty; a baseline marker will not be added`, and has no baseline row.
-- **Order.** `__root` first, then the modules. **Manual try** (2026-12-05): seen in the log only, because Flyway's order is not visible to a test without parsing log output. With no dependencies between the slices they ran `checkout`, `payment`, `shipping`. The reference says modules run in the order of their dependencies; this spike has none, so that order was not tested.
+- **Order.** `__root` first, then the modules. **Manual try** (2026-12-05): seen in the log. No test asserts it yet; one could compare log offsets, as `EventPublicationOwnershipTests` does for the registry script. With no dependencies between the slices they ran `checkout`, `payment`, `shipping`. The reference says modules run in the order of their dependencies; this spike has none, so that order was not tested.
 - **The registry initializer default** (see 4): the metadata says `false`, the code and the reference table say `true`.
 - **PostgreSQL 19** gives a Flyway warning on every Flyway instance (four per startup); see the versions table.
 - No other warnings in the log apart from the JDK's notice that Mockito loads a Java agent dynamically during tests.
@@ -164,9 +167,9 @@ The process did not exit after startup although it has no web server; it was sto
 
 | Test | Sub-question |
 |---|---|
-| `FullStartupTests` | 1 |
+| `FullStartupTests` | 1, and the skipped folder in Surprises |
 | `checkout/CheckoutModuleTests` | 2 |
 | `CatalogueTests` | 3 |
 | `EventPublicationOwnershipTests`, `SchemaInitializationOffTests` | 4 |
 
-Sub-question 5 was checked by hand with the commands above. No test is disabled. Re-run on 2026-12-07 after the review fixes: 6 tests, all pass.
+Sub-question 5 is a manual try (see 5). No test is disabled. Re-run on 2026-12-07: 7 tests, all pass.
