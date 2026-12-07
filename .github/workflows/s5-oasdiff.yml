@@ -154,6 +154,17 @@ jobs:
           revision: HEAD:s5-oasdiff/base.yaml
           fail-on: ERR
           review: false
+      # The git-ref form also catches a real break: both files read from git, at HEAD.
+      - name: oasdiff, git refs, base -> breaking
+        id: refs-break
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: HEAD:s5-oasdiff/base.yaml
+          revision: HEAD:s5-oasdiff/breaking.yaml
+          fail-on: ERR
+          review: false
+          output-to-file: refs-break-report.txt
       - name: Pass only if each case behaved as expected
         env:
           EXISTS: ${{ steps.guard.outputs.exists }}
@@ -165,6 +176,8 @@ jobs:
           UNGUARDED_NEW_REPORT: ${{ steps.unguarded-new.outputs.breaking }}
           UNFETCHED: ${{ steps.guard-unfetched.outcome }}
           UNFETCHED_EXISTS: ${{ steps.guard-unfetched.outputs.exists }}
+          REFS_BREAK: ${{ steps.refs-break.outcome }}
+          REFS_BREAK_SUMMARY: ${{ steps.refs-break.outputs.breaking }}
         run: |
           echo "existing contract: exists=$EXISTS, guarded step $GUARDED, report: $GUARDED_REPORT"
           echo "new contract: exists=$EXISTS_NEW, guarded step $GUARDED_NEW, unguarded step $UNGUARDED_NEW"
@@ -178,3 +191,7 @@ jobs:
           echo "unfetched base branch: guard $UNFETCHED, exists='$UNFETCHED_EXISTS'"
           test "$UNFETCHED" = failure
           test -z "$UNFETCHED_EXISTS"
+          echo "git refs, base -> breaking: $REFS_BREAK, $REFS_BREAK_SUMMARY"
+          test "$REFS_BREAK" = failure
+          test "$REFS_BREAK_SUMMARY" = "3 changes: 3 error, 0 warning, 0 info"
+          grep -F 'removed the required property `total` from the response with the `201` status' refs-break-report.txt
