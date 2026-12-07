@@ -111,7 +111,7 @@ With `springdoc.swagger-ui.url=/contracts/checkout.yaml` in `application.propert
 /v3/api-docs                        200 application/json
 ```
 
-Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. On 2026-12-07 the jar was opened in Chrome 25's headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
+Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. On 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
 
 ```
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=10000 \
