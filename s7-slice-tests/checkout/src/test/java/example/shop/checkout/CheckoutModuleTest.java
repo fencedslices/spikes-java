@@ -1,5 +1,6 @@
 package example.shop.checkout;
 
+import org.springframework.util.ClassUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
@@ -45,5 +46,10 @@ class CheckoutModuleTest {
         scenario.stimulate(() -> checkout.placeOrder(4250))
                 .andWaitForEventOfType(OrderPlaced.class)
                 .toArriveAndVerify(event -> assertThat(event.totalCents()).isEqualTo(4250));
+    }
+
+    @Test
+    void classPathHoldsNoOtherSlice() {
+        assertThat(ClassUtils.isPresent("example.shop.payment.PaymentListener", null)).isFalse();
     }
 }

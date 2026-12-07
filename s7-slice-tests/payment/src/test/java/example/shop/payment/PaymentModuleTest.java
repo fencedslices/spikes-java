@@ -1,5 +1,6 @@
 package example.shop.payment;
 
+import org.springframework.util.ClassUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
@@ -53,5 +54,11 @@ class PaymentModuleTest {
                 .andWaitForStateChange(() -> charges.findByOrderId(7))
                 .andVerify(charge -> assertThat(charge).hasValueSatisfying(
                         c -> assertThat(c.amountCents()).isEqualTo(4250)));
+    }
+
+    @Test
+    void classPathHoldsCheckoutsApiButNotItsImplementation() {
+        assertThat(ClassUtils.isPresent("example.shop.checkout.OrderPlaced", null)).isTrue();
+        assertThat(ClassUtils.isPresent("example.shop.checkout.Checkout", null)).isFalse();
     }
 }

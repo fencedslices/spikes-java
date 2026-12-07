@@ -49,7 +49,7 @@ $ ./gradlew --project-dir s7-slice-tests clean check --rerun-tasks
 BUILD SUCCESSFUL in 25s
 ```
 
-15 tests pass; none is disabled. Modulith accepted the test-only application classes, so the fallback was not needed.
+19 tests pass (re-run 2026-12-07); none is disabled. Modulith accepted the test-only application classes, so the fallback was not needed.
 
 ### 1. Modules seen from the test-only application, STANDALONE mode, Scenario: works
 
@@ -102,7 +102,7 @@ $ ./gradlew -q --project-dir s7-slice-tests :checkout:dependencies --configurati
 +--- project ':checkout-api'
 ```
 
-No `:app`, and payment has no `:checkout`.
+No `:app`, and payment has no `:checkout`. Since 2026-12-07 tests check this too: `PaymentModuleTest.classPathHoldsCheckoutsApiButNotItsImplementation` finds `OrderPlaced` but not `Checkout` on payment's test class path, and `CheckoutModuleTest.classPathHoldsNoOtherSlice` finds no payment class on checkout's.
 
 ### 4. `@ModuleSlicing` with `DataJdbcTypeExcludeFilter`: works, half of it observed
 
@@ -135,9 +135,9 @@ example/shop/payment/PaymentListener.class
 db/migration/payment/V1__payment_charge.sql
 ```
 
-No test application class. No test asserts the jar contents; the guard is `ModularityTest`: moving a test application to main sources fails it, and also fails `FullStartTest` with "Found multiple @SpringBootConfiguration". `ModularityTest` in `app` asserts that neither `CheckoutTestApplication` nor `PaymentTestApplication` is on `app`'s class path, finds exactly `checkout` and `payment`, and `verify()` passes.
+No test application class. Since 2026-12-07 `JarContentsTest` in `app` asserts exactly these entries for both jars, as `app` gets them on its class path; it is skipped where an IDE puts class folders instead of jars on the class path. `ModularityTest` is a second guard: moving a test application to main sources fails it, and also fails `FullStartTest` with "Found multiple @SpringBootConfiguration". `ModularityTest` in `app` asserts that neither `CheckoutTestApplication` nor `PaymentTestApplication` is on `app`'s class path, finds exactly `checkout` and `payment`, and `verify()` passes.
 
-Contexts, from the cache DEBUG log and Boot's `Started … in` lines (the three test tasks ran in parallel):
+Contexts, from the cache DEBUG log and Boot's `Started … in` lines (the three test tasks ran in parallel). **Manual try** (2026-12-06), read from the logs; the counts and times are not asserted, because they describe cost, not behaviour:
 
 | Slice | Contexts | Started in |
 |---|---|---|
