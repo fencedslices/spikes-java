@@ -56,6 +56,7 @@ jobs:
           revision: s5-oasdiff/breaking.yaml
           fail-on: ERR
           review: false
+          output-to-file: breaking-report.txt
       - name: oasdiff breaking, base -> OpenAPI 3.1 type-array change
         id: diff31
         continue-on-error: true
@@ -65,22 +66,27 @@ jobs:
           revision: s5-oasdiff/breaking-31.yaml
           fail-on: ERR
           review: false
+          output-to-file: breaking-31-report.txt
       # A spec that fails to load also fails the step, but writes no report.
-      # Checking the reported text tells a caught break from a broken setup.
+      # Checking the report tells a caught break from a broken setup. The
+      # `breaking` output holds only the summary line; the full report is in
+      # the file from `output-to-file`.
       - name: Pass only if the expected breaks were reported
         env:
           OUTCOME: ${{ steps.diff.outcome }}
-          REPORT: ${{ steps.diff.outputs.breaking }}
+          SUMMARY: ${{ steps.diff.outputs.breaking }}
           OUTCOME_31: ${{ steps.diff31.outcome }}
-          REPORT_31: ${{ steps.diff31.outputs.breaking }}
+          SUMMARY_31: ${{ steps.diff31.outputs.breaking }}
         run: |
-          printf '%s\n\n%s\n' "$REPORT" "$REPORT_31"
+          cat breaking-report.txt breaking-31-report.txt
           test "$OUTCOME" = failure
-          printf '%s' "$REPORT" | grep -F 'the request property `note` became required'
-          printf '%s' "$REPORT" | grep -F 'removed the required property `total` from the response with the `201` status'
-          printf '%s' "$REPORT" | grep -F 'removed the required property `total` from the response with the `200` status'
+          test "$SUMMARY" = "3 changes: 3 error, 0 warning, 0 info"
+          grep -F 'the request property `note` became required' breaking-report.txt
+          grep -F 'removed the required property `total` from the response with the `201` status' breaking-report.txt
+          grep -F 'removed the required property `total` from the response with the `200` status' breaking-report.txt
           test "$OUTCOME_31" = failure
-          printf '%s' "$REPORT_31" | grep -F 'the `note` request property `type` changed from `string, null` to `integer, null`'
+          test "$SUMMARY_31" = "1 changes: 1 error, 0 warning, 0 info"
+          grep -F 'the `note` request property `type` changed from `string, null` to `integer, null`' breaking-31-report.txt
 
   git-refs:
     name: git-ref form with the guard, as a blueprint would use it

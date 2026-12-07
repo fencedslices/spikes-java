@@ -24,7 +24,7 @@ Research note R5, "Contract compatibility checks before merge", in fencedslices/
 
 ## The workflow
 
-Each job ends with a step that checks the action's `breaking` output, the text report oasdiff writes. A spec that fails to load also fails the action step, but writes no report, so checking the text tells a caught break from a broken setup.
+Each job ends with a step that checks what oasdiff reported. The action's `breaking` output holds only the summary line (for example `3 changes: 3 error, 0 warning, 0 info`, or `No breaking changes`); the full report goes to a file with `output-to-file`. A spec that fails to load also fails the action step, but reports nothing, so checking the report tells a caught break from a broken setup.
 
 1. **compatible**: compares `base.yaml` with `compatible.yaml` using `fail-on: ERR`. The job passes only if the report is `No breaking changes`.
 2. **breaking**: compares `base.yaml` with `breaking.yaml`, and `base.yaml` with `breaking-31.yaml`, using `fail-on: ERR` with `continue-on-error: true`. The job passes only if both steps failed and the report names each expected break.
