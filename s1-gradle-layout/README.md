@@ -153,7 +153,7 @@ Runtime module: payment
 Runtime module: shipping
 ```
 
-The `Runtime module` lines come from an `ApplicationRunner` in `ShopApplication` that reads `ApplicationModulesRuntime`. There was no `ClassNotFoundException`, so the problem reported in GH-1556 does not appear with 2.2.0 in this layout. The app has no web server, but the JVM did not exit by itself; a 60-second alarm stopped it (exit 142). This check was run by hand; no test covers it.
+The `Runtime module` lines come from an `ApplicationRunner` in `ShopApplication` that reads `ApplicationModulesRuntime`. There was no `ClassNotFoundException`, so the problem reported in GH-1556 does not appear with 2.2.0 in this layout. The app has no web server, but the JVM did not exit by itself; a 60-second alarm stopped it (exit 142).
 
 Re-run on 2026-12-07 to find the cause. A thread dump (`jcmd <pid> Thread.print`) a few seconds after start shows two non-daemon threads besides `DestroyJavaVM`:
 - `pool-2-thread-1`, a `ScheduledThreadPoolExecutor` worker. It goes away with `--spring.modulith.moments.enabled=false`, so it belongs to `spring-modulith-moments`, which the core starter brings in.
@@ -164,6 +164,8 @@ Re-run on 2026-12-07 to find the cause. A thread dump (`jcmd <pid> Thread.print`
 | `java -jar app.jar` | no (stopped after 30 s) |
 | `… --spring.modulith.moments.enabled=false` | yes, after 62 s |
 | `… --spring.modulith.moments.enabled=false --spring.task.execution.pool.keep-alive=1s --spring.modulith.runtime.verification-enabled=true` | yes, after 2 s, with the same verification and `Runtime module` lines |
+
+Since 2026-12-07 `PackagedAppTest` in `app` runs the first and the last row in CI: it starts the built jar with `java -jar` in its own JVM. With the defaults the process is still running after 20 seconds. With the three settings it exits with code 0 within 60 seconds, after logging the verification and the three `Runtime module` lines. The middle row, which takes a minute, stays a **manual try** (2026-12-07).
 
 ### 7. Test tags: works cleanly; keep tags over the JVM Test Suite plugin for now
 
