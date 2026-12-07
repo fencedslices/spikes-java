@@ -1,0 +1,13 @@
+spring:
+  config:
+    import: classpath:checkout.yml
+  jdbc:
+    template:
+      max-rows: 100 # loses: values from the imported checkout.yml (500) override this document
+  modulith:
+    runtime:
+      flyway-enabled: true
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: false

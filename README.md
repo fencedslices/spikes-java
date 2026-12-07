@@ -28,5 +28,6 @@ Each spike is its own Gradle build in a folder named `sN-topic`, run with the sh
 - [`s4-event-classes`](s4-event-classes/): do event classes generated from an AsyncAPI document and JSON Schema work as Spring Modulith events across a compile fence? Works; the classes are mutable, so an event is never changed after publishing.
 - [`s5-oasdiff`](s5-oasdiff/): does the oasdiff GitHub Action catch a breaking change in an OpenAPI 3.1 contract? Works, with a guard for a contract that does not exist on `main` yet. Not a Gradle build: it runs as its own workflow.
 - [`s7-slice-tests`](s7-slice-tests/): can a slice's own tests (`@DataJdbcTest`, `@ApplicationModuleTest` with `Scenario`) live inside the slice's own code, with a test-only `@SpringBootApplication`? Works; only cross-slice tests stay in `app`.
+- [`s8-slice-starts-alone`](s8-slice-starts-alone/): can a slice start alone with its own configuration, while the application still starts all slices? Works with a workaround: an imported configuration file overrides the importing one, so the application's own values go in a later document.
 
 The spikes come from the "Open: only a try can tell" sections of the blueprint's research notes.

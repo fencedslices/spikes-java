@@ -1,0 +1,16 @@
+spring:
+  config:
+    import: classpath:checkout.yml # values from an imported file override this document
+  modulith:
+    runtime:
+      flyway-enabled: true
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: false
+---
+# A later document overrides the import, so the application's own values go here.
+spring:
+  jdbc:
+    template:
+      max-rows: 1000
