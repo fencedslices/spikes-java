@@ -34,6 +34,7 @@ testTags.forEach { tag ->
         testClassesDirs = sourceSets.test.get().output.classesDirs
         classpath = sourceSets.test.get().runtimeClasspath
         useJUnitPlatform { includeTags(tag) }
+        shouldRunAfter(tasks.test)
     }
     tasks.check { dependsOn(tagged) }
 }

@@ -12,4 +12,3 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
 }
-apply(plugin = "org.springframework.boot")

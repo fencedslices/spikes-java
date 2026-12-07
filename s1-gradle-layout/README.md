@@ -27,7 +27,7 @@ From the blueprint's research, dated 2026-12-05:
 
 | Tool | Version | Why |
 |---|---|---|
-| Gradle | 9.9.3 | The shared wrapper at the repository root |
+| Gradle | 9.9.3 | Latest release on 2026-12-05; the shared wrapper at the repository root |
 | Java toolchain | 25 | The blueprint's Java version; latest LTS |
 | Spring Boot (Gradle plugin and BOM) | 4.2.0 | Latest release on the Gradle Plugin Portal and Maven Central on 2026-12-05 |
 | Spring Modulith (BOM) | 2.2.0 | Latest release on Maven Central on 2026-12-05; the version the research read |
@@ -106,7 +106,7 @@ BUILD FAILED in 10s
 
 `payment` does not depend on `checkout`, so the Gradle dependency is the first fence and Modulith never sees the class.
 
-**`verify()` catches the violation when the code can compile.** `app` depends on all slices, so a class in package `example.shop.payment` inside `app` can compile against checkout's internals. `PaymentUsingCheckoutInternals` is such a class, in `app`'s test sources. By default `ApplicationModules.of(...)` skips test classes, so `ViolationTest` uses `ApplicationModules.of(ShopApplication.class, location -> true)` to include them. `verify()` then throws `Violations`:
+**`verify()` catches the violation when the code can compile.** `app` depends on all slices, so a class in package `example.shop.payment` inside `app` can compile against checkout's internals. `PaymentUsingCheckoutInternals` is such a class, in `app`'s test sources. By default `ApplicationModules.of(...)` skips test classes, so `ViolationTest` uses `ApplicationModules.of(ShopApplication.class, location -> true)` to include them. That filter is only for this spike, to make the violation visible; a real `verify()` keeps the default, so it does not check test sources. `verify()` then throws `Violations`:
 
 ```
 Module 'payment' depends on non-exposed type example.shop.checkout.internal.CartTotals within module 'checkout'!
@@ -116,6 +116,8 @@ Method <example.shop.payment.PaymentUsingCheckoutInternals.total()> calls constr
 This test checks that the exception is thrown, so it passes and is kept. It also shows a gap: any class in `app` placed in a slice's package counts as part of that slice, and only `verify()` guards it, not the compiler.
 
 ### 4. `@ApplicationModuleTest` from `app`: works in both forms
+
+Superseded on 2026-12-05 by the owner's decision test-location: tests of one slice's logic live inside the slice's own code, not in `app`. Spike S7 (`s7-slice-tests`) shows how. The result below is kept as observed.
 
 Both tests are tagged `module`. In each, the context holds `Checkout` and not `Payment`.
 - `app/src/test/java/example/shop/checkout/CheckoutModuleTest.java` with plain `@ApplicationModuleTest`: passes. It finds `ShopApplication` by walking up the packages.
@@ -151,16 +153,27 @@ Runtime module: payment
 Runtime module: shipping
 ```
 
-The `Runtime module` lines come from an `ApplicationRunner` in `ShopApplication` that reads `ApplicationModulesRuntime`. There was no `ClassNotFoundException`, so the problem reported in GH-1556 does not appear with 2.2.0 in this layout. The app has no web server, but the JVM did not exit by itself. The log shows that scheduling is on (`TaskSchedulerRouter : No TaskScheduler/ScheduledExecutorService bean found for scheduled processing`), probably from `spring-modulith-moments`, which the core starter brings in. I did not check which thread kept the JVM running. A 60-second alarm stopped it (exit 142).
+The `Runtime module` lines come from an `ApplicationRunner` in `ShopApplication` that reads `ApplicationModulesRuntime`. There was no `ClassNotFoundException`, so the problem reported in GH-1556 does not appear with 2.2.0 in this layout. The app has no web server, but the JVM did not exit by itself; a 60-second alarm stopped it (exit 142). This check was run by hand; no test covers it.
+
+Re-run on 2026-12-07 to find the cause. A thread dump (`jcmd <pid> Thread.print`) a few seconds after start shows two non-daemon threads besides `DestroyJavaVM`:
+- `pool-2-thread-1`, a `ScheduledThreadPoolExecutor` worker. It goes away with `--spring.modulith.moments.enabled=false`, so it belongs to `spring-modulith-moments`, which the core starter brings in.
+- `task-1`, a worker of Spring Boot's task executor. Spring Modulith's runtime loads the module model on it in the background (ArchUnit's `PluginLoader` logs from `task-1`, and so does the verification). Boot lets idle executor threads time out after `spring.task.execution.pool.keep-alive`, 60 seconds by default.
+
+| Run | Exits by itself |
+|---|---|
+| `java -jar app.jar` | no (stopped after 30 s) |
+| `… --spring.modulith.moments.enabled=false` | yes, after 62 s |
+| `… --spring.modulith.moments.enabled=false --spring.task.execution.pool.keep-alive=1s --spring.modulith.runtime.verification-enabled=true` | yes, after 2 s, with the same verification and `Runtime module` lines |
 
 ### 7. Test tags: works cleanly; keep tags over the JVM Test Suite plugin for now
 
-`shop.slice` registers one `Test` task per tag (`moduleTest` for `module`), reusing the `test` source set's classes and classpath. `check` depends on each tag task, and `test` excludes those tags. That takes about 12 lines, uses only stable API, and works with the configuration cache. `app:test` ran `ModulesTest` and `ViolationTest`, and `app:moduleTest` ran the two module tests. The JVM Test Suite plugin is still incubating in Gradle 9.9.3, and each suite needs its own source folder (`src/<suite>/java`). That splits tests by folder rather than by tag, and module tests would need their own folder in `app`. It is worth looking at again once it is stable. I did not build it in this spike.
+`shop.slice` registers one `Test` task per tag (`moduleTest` for `module`), reusing the `test` source set's classes and classpath. `check` depends on each tag task, and `test` excludes those tags. That takes about 12 lines, uses only stable API, and works with the configuration cache. `app:test` ran `ModulesTest` and `ViolationTest`, and `app:moduleTest` ran the two module tests. The JVM Test Suite plugin is still incubating in Gradle 9.9.3, and by default each suite gets its own source set and folder (`src/<suite>/java`); this was read in Gradle's documentation, not built. That splits tests by folder rather than by tag, and module tests would need their own folder in `app`. It is worth looking at again once it is stable. I did not build it in this spike.
 
 ## Running it
 
 ```
 ./gradlew --project-dir s1-gradle-layout check
 ./gradlew --project-dir s1-gradle-layout :app:bootJar
-java -jar s1-gradle-layout/app/build/libs/app.jar --spring.modulith.runtime.verification-enabled=true   # stop with Ctrl+C
+java -jar s1-gradle-layout/app/build/libs/app.jar --spring.modulith.runtime.verification-enabled=true \
+  --spring.modulith.moments.enabled=false --spring.task.execution.pool.keep-alive=1s   # exits by itself
 ```
