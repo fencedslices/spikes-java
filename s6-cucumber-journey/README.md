@@ -161,10 +161,9 @@ A scenario that leaves a publication open: Assertion condition defined as a Lamb
 Expecting empty but was: ["OrderPlaced[orderId=1, totalCents=990] -> example.shop.checkout.cleanupfailure.ThrowingListenerConfiguration$ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)"] within 2 seconds.
 The scenario after the open publication: Assertion condition defined as a Lambda expression in example.sharedschema.cucumber.ScenarioCleanup [open event publications before the scenario]
 Expecting empty but was: ["OrderPlaced[orderId=1, totalCents=990] -> example.shop.checkout.cleanupfailure.ThrowingListenerConfiguration$ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)"] within 2 seconds.
-
 ```
 
-The tests were checked by breaking the hook, each change on its own, with `check --continue` (**manual try**, 2026-12-08; a broken hook cannot stay in CI). All rows are from my own runs on 2026-12-08 against the current code. The "Flyway history tables emptied" row was first found by the test reviewer's run on 2026-12-08, which failed `CheckoutFeaturesTest > Another order is read back with its own total`.
+The tests were checked by breaking the hook, one change at a time, with `check --continue` (**manual try**, 2026-12-08; a broken hook cannot stay in CI). All rows were run on 2026-12-08 against the current code.
 
 | Change | Fails |
 |---|---|
@@ -184,6 +183,7 @@ The tests were checked by breaking the hook, each change on its own, with `check
 - `@Before` runs one `TRUNCATE TABLE` over every other table. So it empties one slice's tables in checkout's run and all slices' tables in `app`, plus `event_publication`.
 - The checkout step `the currencies and the migration history are still there` checks that the keep set holds `checkout_currency`, `flyway_schema_history` and `flyway_schema_history_checkout`. It checks that each kept table still has rows, and that `checkout_currency` still holds `EUR`.
 - The `@After` guard fails a scenario that changes a kept table's row count, with the message "rows in <table>, a table the migrations filled". CI-backed: the first scenario of `ScenarioCleanupFailureTest` adds a currency and fails this way.
+- The guard does not restore the table, so every later scenario in the run fails the same check. In `ScenarioCleanupFailureTest` the next two scenarios fail on the open publication first, because the wait runs before the count check. The guard compares row counts only.
 - This holds because `TestDatabase` gives each context its own empty PostgreSQL. With a shared or reused database, one schema per slice, or rows written at startup after the snapshot, the list would be wrong.
 - A `TRUNCATE` without `CASCADE` fails if a kept table references an emptied one (not tried).
 - `TRUNCATE` keeps the identity counters, so ids keep growing across scenarios.
@@ -194,13 +194,13 @@ Spring's `JdbcTestUtils` cannot list tables. It has `countRowsInTable`, `countRo
 
 (d) **Where the hook lives: `shared-schema`'s test fixtures; works, CI-backed.** Every slice and `app` already take `TestDatabase` from there (S8's pattern). So the hook adds no new dependency to a slice: a slice moves with `shared-schema`, as before. The test fixtures gained `cucumber-java`, `spring-jdbc`, `spring-test`, `spring-modulith-events-core`, Awaitility and AssertJ, with versions from the Boot, Spring Modulith and Cucumber BOMs. A run opts in by naming `example.sharedschema.cucumber` in its glue. Both S6 runs do, and the first row of the table above shows that without it the zero-row steps fail.
 
-(e) **Spring Modulith's API instead of SQL: works through the core package (CI-backed); the public API cannot do it (manual try).** The wait calls `EventPublicationRegistry.findIncompletePublications()`. That interface is in the package `org.springframework.modulith.events.core`, and the hook injects it directly. With the V2 table layout, the method returns rows with `COMPLETION_DATE IS NULL OR STATUS NOT IN ('COMPLETED', 'ABANDONED')`. So an abandoned publication does not hold the wait. The core package is a service provider interface, so it may change faster than the API package. The hook compiles only while the method exists.
+(e) **Spring Modulith's API instead of SQL: works through the core package (CI-backed); the public API cannot do it (manual try).** The wait calls `EventPublicationRegistry.findIncompletePublications()`. That interface is in the package `org.springframework.modulith.events.core`, and the hook injects it directly. With the V2 table layout, the method returns rows with `COMPLETION_DATE IS NULL OR STATUS NOT IN ('COMPLETED', 'ABANDONED')`. So an abandoned publication does not hold the wait. The core package is a service provider interface, so it may change faster than the API package. The hook compiles only while the method exists. The hook needs the event registry; every S6 test context has it, because `shop.slice` adds `spring-modulith-starter-jdbc` to every test class path.
 
 The public API package has no query for open publications (**manual try**, 2026-12-08: read in the 2.2.0 jars and sources; the absence of an API cannot be a CI check). `CompletedEventPublications` finds only completed ones. `IncompleteEventPublications` is `@Deprecated(since = "2.2", forRemoval = true)`, and it could only resubmit, never list. Its named successor `FailedEventPublications` can only resubmit and apply an abandon policy.
 
 (f) **No `@DirtiesContext`: works.** No test uses it. The journey still runs in the one context it shares with `FullStartTest` (`ContextCounter` asserts 1, see 11). `ScenarioCleanupFailureTest` starts one more checkout context, with its own container, because of its imported listener and its timeout property.
 
-**For the blueprint:** SPEC's cleanup rule holds with one addition: a table a migration fills holds reference data no scenario writes to; the `@After` hook fails a scenario that changes its row count.
+**For the blueprint:** SPEC's cleanup rule holds with one addition. A table a migration fills holds reference data that no scenario writes to. The `@After` hook fails a scenario that changes its row count. The hook assumes the event registry is on in every test context.
 
 ## Surprises
 
@@ -210,4 +210,3 @@ The public API package has no query for open publications (**manual try**, 2026-
 - **Spring Modulith's public API cannot list open publications** in 2.2; the hook uses the registry from the core package (see 12e).
 - **A failing listener's publication blocks the hook until the timeout**: it stays `FAILED`, with no completion date (see 12a).
 - **`JdbcTestUtils` empties tables one `DELETE` at a time**, in the given order, so the hook uses one `TRUNCATE` instead (see 12b).
-- **A table a migration fills must keep its row count**: the `@After` hook checks it, because the keep set is read once, right after migration (see 12b).
