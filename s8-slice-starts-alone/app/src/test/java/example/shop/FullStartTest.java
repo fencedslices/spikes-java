@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 
 /** Cross-slice: the whole application, its schema rules, the shared __root migration and the imported checkout.yml. */
 @SpringBootTest
@@ -23,6 +24,9 @@ class FullStartTest {
 
     @Autowired
     Checkout checkout;
+
+    @Autowired
+    ScheduledTaskHolder scheduled;
 
     @Test
     void everyTableBelongsToASliceOrToTheSharedEventTable() {
@@ -38,6 +42,12 @@ class FullStartTest {
                 WHERE c.contype = 'f' AND s.relnamespace = current_schema()::regnamespace
                   AND split_part(s.relname, '_', 1) <> split_part(t.relname, '_', 1)
                 """, String.class)).isEmpty();
+    }
+
+    @Test
+    void schedulesTheResubmitJob() {
+        assertThat(scheduled.getScheduledTasks()).extracting(task -> task.getTask().toString())
+                .contains("example.shop.FailedPublicationsJob.resubmit");
     }
 
     @Test
