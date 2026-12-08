@@ -4,34 +4,45 @@ import static io.cucumber.junit.platform.engine.Constants.GLUE_PROPERTY_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClasspathResource;
 
+import java.util.Map;
+import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.Test;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.testkit.engine.EngineTestKit;
 import org.junit.platform.testkit.engine.Event;
 
 /**
- * Runs the Cucumber feature in cleanup-failure on its own, with a listener that always throws, and checks that the
- * scenario cleanup fails both scenarios and names the open publication. No suite selects that feature.
+ * Runs the Cucumber feature in cleanup-failure on its own, with a listener that always throws, and checks which
+ * scenario the scenario cleanup fails, and why. No suite selects that feature.
  */
 class ScenarioCleanupFailureTest {
 
+    private static final String OPEN_PUBLICATION = "OrderPlaced[orderId=1, totalCents=990] -> "
+            + "example.shop.checkout.cleanupfailure.ThrowingListenerConfiguration$ThrowingListener"
+            + ".on(example.shop.checkout.OrderPlaced) (FAILED)";
+
     @Test
-    void anOpenPublicationFailsTheScenarioThatLeftItAndTheNextOne() {
-        var failures = EngineTestKit.engine("cucumber")
+    void eachScenarioThatBreaksTheRulesFailsWithItsCause() {
+        Map<String, String> failures = EngineTestKit.engine("cucumber")
                 .configurationParameter(GLUE_PROPERTY_NAME,
                         "example.shop.checkout.cleanupfailure,example.sharedschema.cucumber")
-                .selectors(selectClasspathResource("cleanup-failure/listener_throws.feature"))
+                .selectors(selectClasspathResource("cleanup-failure/cleanup_failures.feature"))
                 .execute()
                 .testEvents().failed().stream()
-                .map(ScenarioCleanupFailureTest::message)
-                .toList();
+                .collect(Collectors.toMap(event -> event.getTestDescriptor().getDisplayName(),
+                        ScenarioCleanupFailureTest::message));
 
-        failures.forEach(System.out::println);
-        assertThat(failures).hasSize(2);
-        assertThat(failures.get(0)).contains("open event publications after the scenario",
-                "OrderPlaced[orderId=1, totalCents=990] -> ", "ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)");
-        assertThat(failures.get(1)).contains("open event publications before the scenario",
-                "OrderPlaced[orderId=1, totalCents=990] -> ", "ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)");
+        // The README quotes these messages.
+        failures.forEach((scenario, message) -> System.out.println(scenario + ": " + message));
+        assertThat(failures).containsOnlyKeys("A scenario that changes a table the migrations filled",
+                "A scenario that leaves a publication open", "The scenario after the open publication");
+        assertThat(failures.get("A scenario that changes a table the migrations filled"))
+                .contains("rows in checkout_currency, a table the migrations filled", "expected: 1", "but was: 2");
+        assertThat(failures.get("A scenario that leaves a publication open"))
+                .contains("open event publications after the scenario", OPEN_PUBLICATION);
+        assertThat(failures.get("The scenario after the open publication"))
+                .contains("open event publications before the scenario", OPEN_PUBLICATION);
     }
 
     private static String message(Event event) {

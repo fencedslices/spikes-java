@@ -32,9 +32,9 @@ R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", `docs/rese
 
 | Module | Main | Test |
 |---|---|---|
-| `shared-schema` | `db/migration/__root` (the event table) | test fixtures: `TestDatabase`, a `@Bean @ServiceConnection` PostgreSQL 18, and a `TablesFilledByMigrations` bean; `TablesFilledByMigrations`; the Cucumber hook `example.sharedschema.cucumber.ScenarioCleanup` |
+| `shared-schema` | `db/migration/__root` (the event table) | test fixtures: `TestDatabase` (a `@Bean @ServiceConnection` PostgreSQL 18 and the `TablesFilledByMigrations` snapshot bean), and the Cucumber hook `example.sharedschema.cucumber.ScenarioCleanup` |
 | `checkout-api` | `OrderPlaced` | none |
-| `checkout` | `Checkout`, `Order`, `OrdersController` (`POST /orders`, `GET /orders/{id}/total`), migrations (V2 fills `checkout_currency` with one row) | `TestCheckoutApplication`; Cucumber run `CheckoutFeaturesTest` with `features/checkout/place_order.feature` and glue `example.shop.checkout.acceptance` plus `example.sharedschema.cucumber`; `ScenarioCleanupFailureTest` (JUnit), which runs `cleanup-failure/listener_throws.feature` with glue `example.shop.checkout.cleanupfailure` (a listener that always throws) through JUnit's `EngineTestKit` |
+| `checkout` | `Checkout`, `Order`, `OrdersController` (`POST /orders`, `GET /orders/{id}/total`), migrations (V2 fills `checkout_currency` with one row) | `TestCheckoutApplication`; Cucumber run `CheckoutFeaturesTest` with `features/checkout/place_order.feature` and glue `example.shop.checkout.acceptance` plus `example.sharedschema.cucumber`; `ScenarioCleanupFailureTest` (JUnit), which runs `cleanup-failure/cleanup_failures.feature` with glue `example.shop.checkout.cleanupfailure` (a listener that always throws, nested in its context configuration) through JUnit's `EngineTestKit` |
 | `payment` | `PaymentListener` (`@ApplicationModuleListener`), `Charge`, migration | `TestPaymentApplication`, `PaymentModuleTest` (JUnit) |
 | `app` | `ShopApplication` | Cucumber run `JourneyTest` with `features/journey/order_placed_and_paid.feature` and glue `example.shop.journey` plus `example.sharedschema.cucumber`; `ContextCounter`; `FullStartTest` (JUnit) |
 
@@ -72,17 +72,17 @@ BUILD SUCCESSFUL in 53s
 After question 12 (2026-12-08; the scenarios now start with a step that counts leftover rows):
 
 ```
-$ ./gradlew --no-daemon --project-dir s6-cucumber-journey check
+$ ./gradlew --no-daemon --project-dir s6-cucumber-journey check --rerun-tasks
 PaymentModuleTest > orderPlacedLeadsToACharge(Scenario) PASSED
+CheckoutFeaturesTest > Placing an order > An order can be read back with its total PASSED
+CheckoutFeaturesTest > Placing an order > Another order is read back with its own total PASSED
 JourneyTest > An order is placed and paid > Payment charges the order's total PASSED
 JourneyTest > An order is placed and paid > Each order is charged once PASSED
 FullStartTest > sharesTheJourneysContext() PASSED
 FullStartTest > everySliceMigratedIntoTheSharedSchema() PASSED
 MockedClockTest > anUnstubbedClockMockBreaksStoringAPublication() PASSED
-CheckoutFeaturesTest > Placing an order > An order can be read back with its total PASSED
-CheckoutFeaturesTest > Placing an order > Another order is read back with its own total PASSED
-ScenarioCleanupFailureTest > anOpenPublicationFailsTheScenarioThatLeftItAndTheNextOne() PASSED
-BUILD SUCCESSFUL in 29s
+ScenarioCleanupFailureTest > eachScenarioThatBreaksTheRulesFailsWithItsCause() PASSED
+BUILD SUCCESSFUL in 26s
 ```
 
 ### 1. Versions under Gradle: works
@@ -147,41 +147,60 @@ FullStartTest: DefaultContextCache@7cfb255 size = 1, ... hitCount = 48, missCoun
 
 ### 12. A scenario cleanup hook: works
 
-`ScenarioCleanup` in `shared-schema`'s test fixtures (package `example.sharedschema.cucumber`) holds two Cucumber hooks. Each run adds that package to its glue next to its own (`CheckoutFeaturesTest`: checkout alone, with no listener; `JourneyTest`: the whole application). `@Before` waits until every event publication is complete, then runs one `TRUNCATE TABLE` over every table of the current schema except those the migrations filled; `event_publication` is always emptied. `@After` runs the same wait.
+`ScenarioCleanup` in `shared-schema`'s test fixtures (package `example.sharedschema.cucumber`) holds two Cucumber hooks. `CheckoutFeaturesTest` and `JourneyTest` add that package to their glue. `@Before` waits for every event publication, then empties the tables. `@After` waits and checks the kept tables.
 
 Each scenario now starts with a step that counts the rows left in the tables (`no order is left from an earlier scenario` in checkout, `no row is left from an earlier scenario` for `checkout_order`, `payment_charge` and `event_publication` in the journey). The second scenario of each run sees zero rows only because of the hook.
 
-The tests were checked by breaking the hook on 2026-12-08 (**manual try** for the breaking itself; a broken hook cannot stay in CI), each change on its own, with `check --continue`:
+`ScenarioCleanupFailureTest` runs `cleanup-failure/cleanup_failures.feature` on its own through JUnit's `EngineTestKit`, against checkout alone plus `ThrowingListener`, an `@ApplicationModuleListener` that always throws, with a 2-second timeout. No `@Suite` selects that feature, so the other runs stay green. The test ties each failure to its scenario by the scenario's display name. Its three scenarios fail as follows (from the test's output):
+
+```
+A scenario that changes a table the migrations filled: [rows in checkout_currency, a table the migrations filled]
+expected: 1
+ but was: 2
+A scenario that leaves a publication open: Assertion condition defined as a Lambda expression in example.sharedschema.cucumber.ScenarioCleanup [open event publications after the scenario]
+Expecting empty but was: ["OrderPlaced[orderId=1, totalCents=990] -> example.shop.checkout.cleanupfailure.ThrowingListenerConfiguration$ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)"] within 2 seconds.
+The scenario after the open publication: Assertion condition defined as a Lambda expression in example.sharedschema.cucumber.ScenarioCleanup [open event publications before the scenario]
+Expecting empty but was: ["OrderPlaced[orderId=1, totalCents=990] -> example.shop.checkout.cleanupfailure.ThrowingListenerConfiguration$ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)"] within 2 seconds.
+
+```
+
+The tests were checked by breaking the hook, each change on its own, with `check --continue` (**manual try**, 2026-12-08; a broken hook cannot stay in CI). All rows are from my own runs on 2026-12-08 against the current code. The "Flyway history tables emptied" row was first found by the test reviewer's run on 2026-12-08, which failed `CheckoutFeaturesTest > Another order is read back with its own total`.
 
 | Change | Fails |
 |---|---|
-| Hook package left out of both suites' glue | `CheckoutFeaturesTest > Another order is read back with its own total` (`PlaceOrderSteps.java:28`, the zero-row count) and `JourneyTest > Each order is charged once` (`JourneySteps.java:44`) |
-| `@After` removed | `ScenarioCleanupFailureTest` (only one scenario fails) |
-| The wait removed from `@Before` | `ScenarioCleanupFailureTest` (the second scenario fails "after", not "before") |
-| Tables filled by migrations emptied too | `CheckoutFeaturesTest > Another order is read back with its own total` (`PlaceOrderSteps.java:47`, `checkout_currency`) |
+| Hook package left out of both suites' glue | `CheckoutFeaturesTest > Another order is read back with its own total` and `JourneyTest > Each order is charged once`, both at the zero-row step |
+| `@After` removed | `ScenarioCleanupFailureTest`: only the scenario after the open publication fails |
+| The wait removed from `@Before` | `ScenarioCleanupFailureTest`: the scenario after the open publication fails "after", not "before" |
+| Tables filled by migrations emptied too | Every scenario of `CheckoutFeaturesTest` and `JourneyTest`, at the `@After` row-count guard, and the kept-table step; and `ScenarioCleanupFailureTest`, at its currency assertion |
+| Flyway history tables emptied, currencies kept | Every scenario of `CheckoutFeaturesTest` and `JourneyTest`, at the `@After` row-count guard, and the kept-table step in `Another order is read back with its own total` |
+| `@After` row-count guard removed | `ScenarioCleanupFailureTest`: the currency scenario passes |
 
-(a) **The wait, and a timeout that names the publications: works, CI-backed.** The wait is `Awaitility.await().atMost(timeout).untilAsserted(...)` with an AssertJ `isEmpty()` over the open publications, each written as `event -> listener (status)`. Awaitility puts AssertJ's message into its timeout error, so no own message building is needed. The timeout is the property `scenario-cleanup.timeout`, 10 seconds unless set. `ScenarioCleanupFailureTest` runs `cleanup-failure/listener_throws.feature` on its own through JUnit's `EngineTestKit`, against checkout alone plus `ThrowingListener`, an `@ApplicationModuleListener` that always throws, with a 2-second timeout. No `@Suite` selects that feature, so the other runs stay green. Both scenarios fail, with these messages (from the test's output):
 
-```
-Assertion condition defined as a Lambda expression in example.sharedschema.cucumber.ScenarioCleanup [open event publications after the scenario]
-Expecting empty but was: ["OrderPlaced[orderId=1, totalCents=990] -> example.shop.checkout.cleanupfailure.ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)"] within 2 seconds.
-Assertion condition defined as a Lambda expression in example.sharedschema.cucumber.ScenarioCleanup [open event publications before the scenario]
-Expecting empty but was: ["OrderPlaced[orderId=1, totalCents=990] -> example.shop.checkout.cleanupfailure.ThrowingListener.on(example.shop.checkout.OrderPlaced) (FAILED)"] within 2 seconds.
-```
+(a) **The wait, and a timeout that names the publications: works, CI-backed.** The wait is `Awaitility.await().atMost(timeout).untilAsserted(...)` with an AssertJ `isEmpty()` over the open publications. Each is written as `event -> listener (status)`. Awaitility puts AssertJ's message into its timeout error, so the hook builds no message of its own. The timeout is the property `scenario-cleanup.timeout`, 10 seconds unless set. A failed publication stays open: Spring Modulith 2.2 marks it `FAILED` and leaves its completion date empty. Nothing resubmits it during the wait (no resubmission is configured), so the wait times out. `ScenarioCleanupFailureTest` checks both messages above.
 
-A failed publication stays open: Spring Modulith 2.2 marks it `FAILED` and leaves its completion date empty; nothing resubmits it during the wait (no resubmission is configured), so the wait cannot pass and times out.
+(b) **Which tables: works, CI-backed.**
+- The list of tables comes from the catalogue: `pg_tables` in `current_schema()`.
+- The keep set is every table holding rows right after migration: all Flyway history tables, and `checkout_currency` (checkout's `V2` fills it with `EUR`). `TestDatabase` creates the `TablesFilledByMigrations` bean, which records each such table with its row count. The bean takes the `JdbcTemplate`, and Spring Boot creates that only after Flyway has run.
+- `@Before` runs one `TRUNCATE TABLE` over every other table. So it empties one slice's tables in checkout's run and all slices' tables in `app`, plus `event_publication`.
+- The checkout step `the currencies and the migration history are still there` checks that the keep set holds `checkout_currency`, `flyway_schema_history` and `flyway_schema_history_checkout`. It checks that each kept table still has rows, and that `checkout_currency` still holds `EUR`.
+- The `@After` guard fails a scenario that changes a kept table's row count, with the message "rows in <table>, a table the migrations filled". CI-backed: the first scenario of `ScenarioCleanupFailureTest` adds a currency and fails this way.
+- This holds because `TestDatabase` gives each context its own empty PostgreSQL. With a shared or reused database, one schema per slice, or rows written at startup after the snapshot, the list would be wrong.
+- A `TRUNCATE` without `CASCADE` fails if a kept table references an emptied one (not tried).
+- `TRUNCATE` keeps the identity counters, so ids keep growing across scenarios.
 
-(b) **Which tables: the catalogue for the list, a snapshot after migration for what to keep; works, CI-backed.** `TestDatabase` now also creates a `TablesFilledByMigrations` bean: the tables of `current_schema()` (from `pg_tables`) that hold rows when the bean is created. The bean takes the `JdbcTemplate`, which Spring Boot creates only after Flyway has run, so the snapshot is taken right after the migrations. That set holds every Flyway history table (each holds its rows) and every table a migration fills, here `checkout_currency` (checkout's `V2`, one row `EUR`); no list of names is kept by hand. The checkout step `the currencies and the migration history are still there` checks, after a scenario before it, that `checkout_currency` still holds `EUR`, that `flyway_schema_history_checkout` ends with versions `1` and `2`, and that `flyway_schema_history` has rows. `event_publication` is emptied even if it had rows at start. Because the list comes from the catalogue, it holds exactly the tables of the context: one slice's in checkout's run (with no other slice's migrations on its class path), all slices' in `app`; and `event_publication` only where it exists.
+Spring's `JdbcTestUtils` cannot list tables. It has `countRowsInTable`, `countRowsInTableWhere`, `deleteFromTables`, `deleteFromTableWhere` and `dropTables` (**manual try**, 2026-12-08: read with `javap` in spring-test 7.1.0; a method that does not exist cannot be checked in CI). The hook uses `countRowsInTable`. It does not use `deleteFromTables`, which runs one `DELETE` per table in the given order. That breaks on a foreign key between two slice tables unless the order is right. One `TRUNCATE` over all the tables does not have that problem.
 
-Spring's `JdbcTestUtils` cannot list tables: it has `countRowsInTable`, `deleteFromTables`, `deleteFromTableWhere` and `dropTables` (read with `javap`, spring-test 7.1.0, 2026-12-08). The hook uses `countRowsInTable` for the snapshot and in the steps, but not `deleteFromTables`: it runs one `DELETE` per table in the given order, which breaks on a foreign key between two slice tables unless the order is right. One `TRUNCATE` over all the tables does not have that problem. `TRUNCATE` keeps the identity counters, so ids keep growing across scenarios (`RESTART IDENTITY` was not used).
+(c) **Publications the last scenario leaves open: caught by an `@After` hook; works, CI-backed.** A `@Before` hook alone never runs after the last scenario. The `@After` hook runs the same wait and fails the scenario that left the publication open, the last one included. In `ScenarioCleanupFailureTest` that scenario fails "after the scenario". The `@Before` wait still catches publications left by something that ran before the first scenario, and fails the next scenario "before the scenario"; for a JUnit test in the same context this follows from the same wait (not tried with a JUnit test). Spring Modulith also logs the open publications when the context shuts down (`Shutting down with the following publications left unfinished:`, then one line per publication). That is only a log line and fails nothing (**manual try**, 2026-12-08, seen in the build log; a log line cannot be asserted). Cucumber's static `@AfterAll` was not tried: it gets no Spring beans.
 
-(c) **Publications the last scenario leaves open: caught by an `@After` hook; works, CI-backed.** A `@Before` hook alone never runs after the last scenario. The `@After` hook runs the same wait and fails the scenario that left the publication open, the last one included; in `ScenarioCleanupFailureTest` the first scenario fails "after the scenario". The `@Before` wait still catches publications left by something that ran before the first scenario, such as a JUnit test in the same context, and fails the next scenario "before the scenario". Spring Modulith also logs the open publications when the context shuts down (`Shutting down with the following publications left unfinished: └─ example.shop.checkout.OrderPlaced - example.shop.checkout.cleanupfailure.ThrowingListener.on(...)`, seen in the build log), but that is only a log line and fails nothing. Cucumber's static `@AfterAll` was not tried: it gets no Spring beans.
+(d) **Where the hook lives: `shared-schema`'s test fixtures; works, CI-backed.** Every slice and `app` already take `TestDatabase` from there (S8's pattern). So the hook adds no new dependency to a slice: a slice moves with `shared-schema`, as before. The test fixtures gained `cucumber-java`, `spring-jdbc`, `spring-test`, `spring-modulith-events-core`, Awaitility and AssertJ, with versions from the Boot, Spring Modulith and Cucumber BOMs. A run opts in by naming `example.sharedschema.cucumber` in its glue. Both S6 runs do, and the first row of the table above shows that without it the zero-row steps fail.
 
-(d) **Where the hook lives: `shared-schema`'s test fixtures; works, CI-backed.** Every slice and `app` already take `TestDatabase` from there (S8's pattern), so the hook adds no new dependency to a slice: a slice moves with `shared-schema`, as before. The test fixtures gained `cucumber-java`, `spring-jdbc`, `spring-test`, `spring-modulith-events-core`, Awaitility and AssertJ, versions from the Boot, Spring Modulith and Cucumber BOMs. A run opts in by naming `example.sharedschema.cucumber` in its glue; both S6 runs do, and the first mutation above shows that without it the zero-row steps fail.
+(e) **Spring Modulith's API instead of SQL: works through the core package (CI-backed); the public API cannot do it (manual try).** The wait calls `EventPublicationRegistry.findIncompletePublications()`. That interface is in the package `org.springframework.modulith.events.core`, and the hook injects it directly. With the V2 table layout, the method returns rows with `COMPLETION_DATE IS NULL OR STATUS NOT IN ('COMPLETED', 'ABANDONED')`. So an abandoned publication does not hold the wait. The core package is a service provider interface, so it may change faster than the API package. The hook compiles only while the method exists.
 
-(e) **Spring Modulith's API instead of SQL: works, CI-backed.** The wait calls `EventPublicationRegistry.findIncompletePublications()` (package `org.springframework.modulith.events.core`), read from the bean through an `ObjectProvider`, so a context without the event registry skips the wait. The public API package has no query for open publications (read in the 2.2.0 jars and sources on 2026-12-08): `CompletedEventPublications` finds only completed ones; `IncompleteEventPublications` is `@Deprecated(since = "2.2", forRemoval = true)` and could only resubmit, never list; its named successor `FailedEventPublications` can only resubmit and apply an abandon policy. With the V2 table layout, `findIncompletePublications()` returns rows with `COMPLETION_DATE IS NULL OR STATUS NOT IN ('COMPLETED', 'ABANDONED')`, so an abandoned publication does not hold the wait. The core package is a service provider interface, so it may change faster than the API package.
+The public API package has no query for open publications (**manual try**, 2026-12-08: read in the 2.2.0 jars and sources; the absence of an API cannot be a CI check). `CompletedEventPublications` finds only completed ones. `IncompleteEventPublications` is `@Deprecated(since = "2.2", forRemoval = true)`, and it could only resubmit, never list. Its named successor `FailedEventPublications` can only resubmit and apply an abandon policy.
 
 (f) **No `@DirtiesContext`: works.** No test uses it. The journey still runs in the one context it shares with `FullStartTest` (`ContextCounter` asserts 1, see 11). `ScenarioCleanupFailureTest` starts one more checkout context, with its own container, because of its imported listener and its timeout property.
+
+**For the blueprint:** SPEC's cleanup rule holds with one addition: a table a migration fills holds reference data no scenario writes to; the `@After` hook fails a scenario that changes its row count.
 
 ## Surprises
 
@@ -191,3 +210,4 @@ Spring's `JdbcTestUtils` cannot list tables: it has `countRowsInTable`, `deleteF
 - **Spring Modulith's public API cannot list open publications** in 2.2; the hook uses the registry from the core package (see 12e).
 - **A failing listener's publication blocks the hook until the timeout**: it stays `FAILED`, with no completion date (see 12a).
 - **`JdbcTestUtils` empties tables one `DELETE` at a time**, in the given order, so the hook uses one `TRUNCATE` instead (see 12b).
+- **A table a migration fills must keep its row count**: the `@After` hook checks it, because the keep set is read once, right after migration (see 12b).

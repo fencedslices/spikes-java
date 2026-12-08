@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 
+import example.sharedschema.TablesFilledByMigrations;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -20,6 +21,9 @@ public class PlaceOrderSteps {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    TablesFilledByMigrations filledByMigrations;
 
     private long orderId;
 
@@ -44,9 +48,10 @@ public class PlaceOrderSteps {
 
     @Then("the currencies and the migration history are still there")
     public void filledTablesAreKept() {
+        assertThat(filledByMigrations.rowCounts()).containsKeys("checkout_currency", "flyway_schema_history",
+                "flyway_schema_history_checkout");
+        filledByMigrations.rowCounts().keySet().forEach(table ->
+                assertThat(JdbcTestUtils.countRowsInTable(jdbc, table)).as(table).isPositive());
         assertThat(jdbc.queryForList("SELECT code FROM checkout_currency", String.class)).containsExactly("EUR");
-        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history_checkout ORDER BY installed_rank",
-                String.class)).endsWith("1", "2");
-        assertThat(JdbcTestUtils.countRowsInTable(jdbc, "flyway_schema_history")).isPositive();
     }
 }
