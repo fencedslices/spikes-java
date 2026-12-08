@@ -11,6 +11,6 @@ import org.junit.platform.suite.api.Suite;
 @Suite
 @IncludeEngines("cucumber")
 @SelectClasspathResource("features/journey")
-@ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "example.shop.journey")
+@ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "example.shop.journey,example.sharedschema.cucumber")
 class JourneyTest {
 }
