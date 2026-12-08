@@ -21,7 +21,7 @@ class ResubmitJob {
 
     ResubmitJob(FailedEventPublications failed,
             @Value("${resubmission.job.min-age:1m}") Duration minAge,
-            @Value("${resubmission.job.apply-abandon-policy:false}") boolean applyAbandonPolicy) {
+            @Value("${resubmission.job.apply-abandon-policy:true}") boolean applyAbandonPolicy) {
         this.failed = failed;
         this.minAge = minAge;
         this.applyAbandonPolicy = applyAbandonPolicy;

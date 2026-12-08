@@ -1,7 +1,7 @@
 spring:
   modulith:
     moments:
-      enabled: false # Moments bring their own @EnableScheduling (see ResubmitTest)
+      enabled: false # Moments bring their own @EnableScheduling (see MomentsTest)
     events:
       completion-mode: update
       jdbc:
@@ -18,6 +18,9 @@ spring:
     execution:
       pool:
         core-size: 32 # hanging listener calls each hold a thread
+    scheduling:
+      pool:
+        size: 1 # the exact call counts rely on the staleness check and the job never running at the same time
 resubmission:
   job:
     interval: 1s

@@ -1,6 +1,7 @@
 package example.resubmission;
 
 import example.resubmission.ListenerBehaviour.Mode;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -11,6 +12,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.events.AbandonedEventPublications;
+import org.springframework.modulith.events.EventPublication;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -50,10 +52,10 @@ abstract class ResubmissionTestSupport {
         return id;
     }
 
-    /** The event's row in event_publication: status, completion_attempts, completion_date; empty if there is none. */
+    /** The event's row in event_publication: all columns; empty if there is none. */
     Map<String, Object> row(UUID id) {
         var rows = jdbc.queryForList(
-                "SELECT id, status, completion_attempts, completion_date FROM event_publication WHERE serialized_event LIKE ?",
+                "SELECT * FROM event_publication WHERE serialized_event LIKE ?",
                 "%" + id + "%");
         return rows.isEmpty() ? Map.of() : rows.getFirst();
     }
@@ -66,7 +68,9 @@ abstract class ResubmissionTestSupport {
         return (Integer) row(id).get("completion_attempts");
     }
 
-    int effects(UUID id) {
-        return jdbc.queryForObject("SELECT count(*) FROM resubmission_effect WHERE event_id = ?", Integer.class, id);
+    /** What AbandonedEventPublications.findAll() returns for this event only. */
+    List<? extends EventPublication> abandonedOf(UUID id) {
+        var publicationId = row(id).get("id");
+        return abandoned.findAll().stream().filter(publication -> publication.getIdentifier().equals(publicationId)).toList();
     }
 }

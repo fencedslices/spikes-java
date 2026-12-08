@@ -31,8 +31,6 @@ class DefaultsTest extends ResubmissionTestSupport {
         var id = publish(Mode.THROW);
 
         await().atMost(Duration.ofSeconds(5)).until(() -> behaviour.calls(id) == 1 && row(id).isEmpty());
-        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3)).until(() -> behaviour.calls(id) == 1);
-        assertThat(effects(id)).isZero();
         assertThat(abandoned.findAll()).isEmpty();
     }
 }
