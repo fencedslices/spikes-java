@@ -6,7 +6,7 @@ import static org.awaitility.Awaitility.await;
 import example.resubmission.ListenerBehaviour.Mode;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
 import org.springframework.modulith.events.FailedEventPublications;
 import org.springframework.modulith.events.ResubmissionOptions;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -15,9 +15,9 @@ import org.springframework.test.context.TestPropertySource;
 
 /** A job in the wrong order, resubmit then applyAbandonPolicy, instead of the application's own. */
 @TestPropertySource(properties = "resubmission.job.enabled=false")
+@Import(SwappedOrderTest.SwappedJob.class)
 class SwappedOrderTest extends ResubmissionTestSupport {
 
-    @TestConfiguration(proxyBeanMethods = false)
     @EnableScheduling
     static class SwappedJob {
 
