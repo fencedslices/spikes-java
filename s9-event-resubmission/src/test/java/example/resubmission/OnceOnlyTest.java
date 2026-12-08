@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -125,7 +126,7 @@ class OnceOnlyTest {
 
     @Test
     void anInstanceWorkingFromAnOlderListSendsAPublicationTheOtherHasStarted() throws Exception {
-        try (var a = Instance.start(database);
+        try (var a = Instance.start(database, "resubmission.job.min-age=3s");
                 var b = Instance.start(database, "resubmission.job.enabled=false")) {
             var id = a.publish(Mode.THROW);
             await().atMost(Duration.ofSeconds(2)).until(() -> "FAILED".equals(a.status(id)));
@@ -137,11 +138,11 @@ class OnceOnlyTest {
             var bResubmits = CompletableFuture.runAsync(() -> b.context().getBean(FailedEventPublications.class)
                     .resubmit(ResubmissionOptions.defaults().withFilter(publication -> {
                         read.countDown();
-                        await().until(() -> go.getCount() == 0);
+                        await().atMost(Duration.ofSeconds(20)).until(() -> go.getCount() == 0);
                         return true;
                     })));
-            read.await();
-            await().atMost(Duration.ofSeconds(5)).until(() -> a.behaviour().calls(id) == 2 && "PROCESSING".equals(a.status(id)));
+            assertThat(read.await(5, TimeUnit.SECONDS)).isTrue();
+            await().atMost(Duration.ofSeconds(10)).until(() -> a.behaviour().calls(id) == 2 && "PROCESSING".equals(a.status(id)));
             go.countDown();
             bResubmits.get();
 
