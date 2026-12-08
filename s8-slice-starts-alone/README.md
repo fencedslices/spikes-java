@@ -1,6 +1,6 @@
 # s8: A slice starts alone, with its own configuration
 
-Run on 2026-12-07, macOS, JDK 25.0.2, Docker 29.5.2. Re-run the same day after review, adding a CI test for starting alone. Re-run 2026-12-08, adding question 7 (data tests).
+Run on 2026-12-07, macOS, JDK 25.0.2, Docker 29.5.2. Re-run the same day after review, adding a CI test for starting alone. Re-run 2026-12-08, adding question 7 (data tests) and question 8 (a scheduled job).
 
 ## Question
 
@@ -14,12 +14,13 @@ Sub-questions:
 5. Does `app`'s class path stay free of slices' `application.*` files?
 6. Does `app`'s `verify()` still see exactly `checkout` and `payment`, with `shared-schema`'s classes outside module detection?
 7. Does a plain `@DataJdbcTest` in a slice run `shared-schema`'s `__root` migration with the slice's own, with the JDBC event registry on its class path? Which history tables does it write, and which tables does it see? Does the event registry's schema switch matter there?
+8. Does a `@Scheduled` job with `@EnableScheduling`, such as one that calls Spring Modulith's `FailedEventPublications.resubmit(...)`, keep a slice started alone from exiting? If so, what is the smallest fix Spring provides, and where does the job belong?
 
-**Overall result: works with a workaround.** An imported file overrides the file that imports it (see 4), so the application's own values go into a later document of its `application.yml`. A plain data test runs `__root` with the slice's own migrations and needs nothing extra (see 7).
+**Overall result: works with a workaround.** An imported file overrides the file that imports it (see 4), so the application's own values go into a later document of its `application.yml`. A plain data test runs `__root` with the slice's own migrations and needs nothing extra (see 7). A scheduled job keeps the JVM running; the resubmit job belongs in `app`, so a slice started alone still exits (see 8).
 
 ## Research it comes from
 
-R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository (private for now), researched 2026-12-05. It builds on S7 (research R9). Question 7 comes from the blueprint's SPEC, iteration 2 (2026-12-08). S7's data tests had no event registry and no `__root`.
+R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository (private for now), researched 2026-12-05. It builds on S7 (research R9). Question 7 comes from the blueprint's SPEC, iteration 2 (2026-12-08). Question 8 comes from the blueprint's plan for one job that re-sends failed event publications. S7's data tests had no event registry and no `__root`.
 
 ## Layout
 
@@ -28,8 +29,8 @@ R10, "Slices with their own configuration, startable alone", `docs/research/r10-
 | `shared-schema` (plain `java-library` and `java-test-fixtures`, not a slice) | `db/migration/__root/V1__event_publication.sql`; its Java package `example.sharedschema` is outside `example.shop` | test fixtures: `example.sharedschema.TestDatabase`, a `@Configuration` with a `@Bean @ServiceConnection PostgreSQLContainer("postgres:18-alpine")` |
 | `checkout-api` | `OrderPlaced` | none |
 | `checkout` (`shop.slice-boot`) | `Checkout`, `Order`, `CheckoutProperties` (`shop.checkout.max-items`, default 50 in code), `checkout.yml` (`spring.jdbc.template.max-rows: 500`), migration | `TestCheckoutApplication`, `application.yml` importing `checkout.yml`, `CheckoutModuleTest`, `OrderDataTest` |
-| `payment` (`shop.slice`) | `PaymentListener`, `Charge`, migration | `TestPaymentApplication`, `application.yml`, `PaymentModuleTest`, `StartsAloneTest`, `ChargeDataTest`, `SchemaInitializationOnDataTest` |
-| `app` | `ShopApplication`, `application.yml` importing `checkout.yml` | `ModularityTest`, `FullStartTest` |
+| `payment` (`shop.slice`) | `PaymentListener`, `Charge`, migration | `TestPaymentApplication`, `application.yml`, `PaymentModuleTest`, `StartsAloneTest`, `ChargeDataTest`, `SchemaInitializationOnDataTest`, `example.scheduling.SliceJob` |
+| `app` | `ShopApplication`, `FailedPublicationsJob`, `application.yml` importing `checkout.yml` | `ModularityTest`, `FullStartTest` |
 
 Each test application class is a bare `@SpringBootApplication` with `@Import(TestDatabase.class)` from `shared-schema`'s test fixtures, so tests and the started slice get the same container. All `application.yml` files set `spring.modulith.runtime.flyway-enabled=true` and `spring.modulith.events.jdbc.schema-initialization.enabled=false`.
 
@@ -53,7 +54,7 @@ $ ./gradlew --project-dir s8-slice-starts-alone clean check
 BUILD SUCCESSFUL in 20s
 ```
 
-18 tests pass (2026-12-08); none is disabled.
+23 tests pass (2026-12-08); none is disabled.
 
 ### 1. Starting a slice alone: works, both ways
 
@@ -176,6 +177,43 @@ So `event_publication` exists in the data test, and no other slice's table does 
 | the same imports file as above, plus `schema-initialization.enabled: true` in payment's `application.yml` | both `startsWithoutTheEventRegistryOrItsSchemaScript` tests, on their first assertion, `databaseSchemaInitializer`: `Expecting value to be false but was true` |
 | `JdbcEventPublicationAutoConfiguration` excluded in payment's `application.yml` | `PaymentModuleTest` cannot start its context. The registry check fails as an error, not as an assertion, and `handledEventIsRecordedInTheRootEventTable` fails too. |
 
+### 8. A scheduled job: keeps the JVM running; the job goes in `app`
+
+The blueprint plans one `@Scheduled` job that calls `FailedEventPublications.resubmit(...)`. That call re-sends the failed publications of every slice. Each slice could have a job of its own instead, choosing its publications with `ResubmissionOptions.withFilter(...)`. The job goes in `app` (`FailedPublicationsJob`) for three reasons:
+
+- There is one shared publication table, so one job with one set of options covers it.
+- A job in each slice would need `@EnableScheduling` in each slice.
+- A job in a slice brings the non-daemon scheduler thread into the slice's `runAlone` (see below).
+
+`@EnableScheduling` sits on `ShopApplication`, the application's one switch. Spring Modulith's staleness monitor is a `SchedulingConfigurer` without an `@EnableScheduling` of its own, so it runs only once something turns scheduling on (read in the 2.2.0 jar). Moments bring their own switch (see below). Payment's test class path does not include `app`, so `StartsAloneTest.migratesStartsAndExits` passes unchanged. `FullStartTest.schedulesTheResubmitJob` finds the job among the tasks from Spring's `ScheduledTaskHolder`, and finds Spring Boot's `ThreadPoolTaskScheduler` bean.
+
+**Does a job in a slice keep it running? Yes.** With the same job in payment's main code, `StartsAloneTest` failed: `exited within 60 s` (**manual try**, 2026-12-08). A thread dump of the started JVM showed one non-daemon thread besides `DestroyJavaVM`: `scheduling-1`, from the `ThreadPoolTaskScheduler` that Spring Boot creates. In CI, `example.scheduling.SliceJob` stands in for that job. It sits in payment's test sources, outside `example.shop`, so component scanning never finds it. It has its own `@EnableScheduling`, as a slice's job would. A test adds it with `--spring.main.sources=example.scheduling.SliceJob`. `SliceJob` prints the scheduled tasks at start, and the tests below find `scheduled task: example.scheduling.SliceJob.resubmit` in the log. `StartsAloneTest.aScheduledJobKeepsItRunning` asserts the JVM is still running 10 s after `Started TestPaymentApplication`.
+
+**What Spring provides.** Spring Boot 4.2.0's `spring.task.scheduling.*` properties are `pool.size`, `shutdown.await-termination`, `shutdown.await-termination-period`, `simple.concurrency-limit` and `thread-name-prefix` (read in the jar's configuration metadata). There is no daemon or keep-alive setting, unlike `spring.task.execution.pool.keep-alive`. Each candidate was started with `SliceJob`:
+
+| Start argument, or change | Exits? | Shown by |
+|---|---|---|
+| none | no | `aScheduledJobKeepsItRunning` |
+| `spring.task.scheduling.shutdown.await-termination=true` and `…-period=1s` | no. These act when the context closes. The context closes in the shutdown hook, which runs only once the JVM exits. | `theSchedulersShutdownSettingsDoNotLetItExit` |
+| `spring.task.scheduling.pool.size=0` | the start fails: `'poolSize' must be 1 or higher` | **manual try**, 2026-12-08. It stays manual: it is a failed start, not a way out. |
+| `spring.threads.virtual.enabled=true` | yes, exit code 0 | `virtualThreadsLetItExitWithAScheduledJob` |
+| a `ThreadPoolTaskSchedulerCustomizer` bean calling `setDaemon(true)` | yes | **manual try**, 2026-12-08. It stays manual: it is code in the slice, which this spike advises against. |
+
+So the smallest fix is one property. With `spring.threads.virtual.enabled=true`, Spring Boot builds a `SimpleAsyncTaskScheduler` on virtual threads, and virtual threads are always daemon threads. `virtualThreadsLetItExitWithAScheduledJob` passes only `SliceJob` and this property, without `--spring.modulith.moments.enabled=false` and without the executor's keep-alive. Spring Boot's own `spring.main.keep-alive` exists for the reverse case: an application on virtual threads that must keep running.
+
+**Moments, the other scheduled thread.** Facts:
+
+- Spring Modulith's `MomentsAutoConfiguration` has a nested class with its own `@EnableScheduling` (read in the 2.2.0 jar).
+- Spring Boot creates its `taskScheduler` only `@ConditionalOnBean` of the scheduling annotation processor (read in the 4.2.0 jar).
+- With no scheduler, Spring's `ScheduledTaskRegistrar` falls back to `Executors.newSingleThreadScheduledExecutor()` (read in the Spring Framework jar).
+- Payment with moments on, `spring.threads.virtual.enabled=true` and no `SliceJob` left a non-daemon `pool-2-thread-1` running on that fallback executor (seen in a thread dump). This is the moments thread that S1 found.
+- With moments on and `spring.threads.virtual.enabled=true`, but no `SliceJob`, payment keeps running: `momentsKeepItRunningEvenOnVirtualThreads`.
+- With `SliceJob` added, the same property lets payment exit, moments on: `virtualThreadsLetItExitWithAScheduledJob`. In `app`, the moments' two tasks show up in `ScheduledTaskHolder` next to the job.
+
+Inference: neither auto-configuration orders itself against the other, and Boot's is evaluated first. With moments as the only source of `@EnableScheduling`, the annotation processor is not there yet when Boot checks, so Boot creates no scheduler and no `spring.task.*` property reaches the fallback thread. A configuration of the application's own, such as `SliceJob`, turns scheduling on before the auto-configurations run, so Boot creates its scheduler and the moments run on it too.
+
+The property matters only if a slice gets a job of its own. Then it goes in the slice's start arguments, like the executor's keep-alive, not in `app`'s configuration, because `app` must keep running. With the job in `app`, a slice needs nothing.
+
 ## Surprises
 
 - **An imported configuration file overrides the importing file** (see 4). The importing file's own values must go in a later document.
@@ -186,3 +224,5 @@ So `event_publication` exists in the data test, and no other slice's table does 
 - **Only checkout has `@ConfigurationProperties`.** One slice is enough to show a slice prefix with defaults in code; payment has none.
 - **A slice's history starts with a baseline row once `__root` exists** (see 7). S7's slice histories had none, because each slice met an empty schema.
 - **In a data test the schema switch does nothing** (see 7): the registry is not imported at all, so `event_publication` must come from `__root`.
+- **A scheduled job keeps a started slice running**, and no `spring.task.scheduling.*` property changes that (see 8). `spring.threads.virtual.enabled=true` does.
+- **Moments enable scheduling too, on a thread no property reaches** (see 8). In `app` they add two tasks next to the job, so `FullStartTest` checks that the job is among the tasks.
