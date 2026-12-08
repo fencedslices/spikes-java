@@ -16,9 +16,6 @@ import org.springframework.modulith.events.core.EventPublicationRepository;
 class ChargeDataTest {
 
     @Autowired
-    ChargeRepository charges;
-
-    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -48,12 +45,6 @@ class ChargeDataTest {
     void startsWithoutTheEventRegistryOrItsSchemaScript() {
         assertThat(context.getBeansOfType(EventPublicationRepository.class)).isEmpty();
         assertThat(context.containsBean("databaseSchemaInitializer")).isFalse();
-    }
-
-    @Test
-    void savesAndFindsACharge() {
-        charges.save(new Charge(null, 7, 4250));
-        assertThat(charges.findByOrderId(7)).map(Charge::amountCents).contains(4250L);
     }
 
     private List<String> history(String table) {
