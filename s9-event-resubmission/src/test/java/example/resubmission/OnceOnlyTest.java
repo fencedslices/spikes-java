@@ -1,0 +1,149 @@
+package example.resubmission;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import example.resubmission.ListenerBehaviour.Mode;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/** The listener's effect, one row per event, under double delivery, restarts and two instances. */
+class OnceOnlyTest {
+
+    static final PostgreSQLContainer database = new PostgreSQLContainer("postgres:18-alpine");
+
+    @BeforeAll
+    static void startDatabase() {
+        database.start();
+    }
+
+    @AfterAll
+    static void stopDatabase() {
+        database.stop();
+    }
+
+    @Test
+    void withCompletionInTheListenerTheEffectAndTheCompletionCommitTogether() {
+        try (var instance = Instance.start(database)) {
+            var id = instance.publish(Mode.HOLD_AFTER_COMMIT);
+
+            await().atMost(Duration.ofSeconds(2)).until(() -> instance.effects(id) == 1);
+            assertThat(instance.status(id)).isEqualTo("COMPLETED");
+            await().during(Duration.ofSeconds(4)).atMost(Duration.ofSeconds(5))
+                    .until(() -> instance.behaviour().calls(id) == 1);
+            instance.behaviour().releaseHangs();
+        }
+    }
+
+    @Test
+    void withCompletionAfterTheListenerADeliveryBetweenCommitAndCompletionIsAbsorbed() {
+        try (var instance = Instance.start(database, "spring.modulith.events.completion=in-interceptor")) {
+            var id = instance.publish(Mode.HOLD_AFTER_COMMIT);
+
+            await().atMost(Duration.ofSeconds(2)).until(() -> instance.effects(id) == 1);
+            assertThat(instance.status(id)).isEqualTo("PROCESSING");
+            await().atMost(Duration.ofSeconds(10)).until(() -> "COMPLETED".equals(instance.status(id)));
+            instance.behaviour().releaseHangs();
+            await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3))
+                    .until(() -> "COMPLETED".equals(instance.status(id)));
+            report("in-interceptor, held after commit", instance, id);
+            assertThat(instance.behaviour().calls(id)).isEqualTo(2);
+            assertThat(instance.behaviour().duplicates(id)).isEqualTo(1);
+            assertThat(instance.effects(id)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void aHangingListenerAndItsSecondCopyBothFinishWithOneEffect() {
+        try (var instance = Instance.start(database)) {
+            var id = instance.publish(Mode.HANG);
+
+            await().atMost(Duration.ofSeconds(10)).until(() -> instance.behaviour().calls(id) == 2);
+            instance.behaviour().releaseHangs();
+            await().atMost(Duration.ofSeconds(5)).until(() -> instance.behaviour().duplicates(id) == 1);
+            await().atMost(Duration.ofSeconds(5)).until(() -> "COMPLETED".equals(instance.status(id)));
+            report("hanging, two copies released", instance, id);
+            assertThat(instance.effects(id)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void aPublicationLeftInProcessingByAStoppedApplicationIsSentAgainAfterARestart() {
+        var first = Instance.start(database);
+        var firstBehaviour = first.behaviour();
+        var id = first.publish(Mode.HANG);
+        await().atMost(Duration.ofSeconds(2)).until(() -> "PROCESSING".equals(first.status(id)));
+        first.close();
+
+        try (var second = Instance.start(database)) {
+            assertThat(second.status(id)).isEqualTo("PROCESSING");
+            await().atMost(Duration.ofSeconds(10)).until(() -> "COMPLETED".equals(second.status(id)));
+            report("restarted", second, id);
+            assertThat(second.behaviour().calls(id)).isEqualTo(1);
+            assertThat(second.effects(id)).isEqualTo(1);
+        } finally {
+            firstBehaviour.releaseHangs();
+        }
+    }
+
+    @Test
+    void twoInstancesRunningTheJobSendAFailedPublicationOnce() {
+        var events = 50;
+        try (var a = Instance.start(database, "resubmission.job.interval=100ms");
+                var b = Instance.start(database, "resubmission.job.interval=100ms")) {
+            var ids = IntStream.range(0, events).mapToObj(i -> a.publish(Mode.THROW)).toList();
+            await().atMost(Duration.ofSeconds(5)).until(() -> ids.stream().allMatch(id -> "FAILED".equals(a.status(id))));
+            ids.forEach(id -> a.behaviour().set(id, Mode.SUCCEED));
+
+            await().atMost(Duration.ofSeconds(20)).until(() -> ids.stream().allMatch(id -> "COMPLETED".equals(a.status(id))));
+            var resent = ids.stream().mapToInt(id -> a.behaviour().calls(id) - 1 + b.behaviour().calls(id)).toArray();
+            var byA = ids.stream().mapToInt(id -> a.behaviour().calls(id) - 1).sum();
+            var byB = ids.stream().mapToInt(id -> b.behaviour().calls(id)).sum();
+            var twice = IntStream.of(resent).filter(n -> n > 1).count();
+            var duplicates = ids.stream().mapToInt(id -> a.behaviour().duplicates(id) + b.behaviour().duplicates(id)).sum();
+            System.out.println("two instances: " + events + " failed publications, re-sent by a " + byA + ", by b " + byB
+                    + ", sent more than once " + twice + ", duplicates absorbed " + duplicates);
+            assertThat(ids).allSatisfy(id -> assertThat(a.effects(id)).isEqualTo(1));
+            assertThat(IntStream.of(resent).min().orElseThrow()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void aReSentListenerSlowerThanProcessingGetsASecondCopy() {
+        assertThat(callsOfASlowReSentListener("spring.modulith.events.staleness.processing=2s",
+                "spring.modulith.events.staleness.resubmitted=10s")).isEqualTo(3);
+    }
+
+    @Test
+    void aReSentListenerFasterThanProcessingRunsOnceWhateverResubmittedIs() {
+        assertThat(callsOfASlowReSentListener("spring.modulith.events.staleness.processing=10s",
+                "spring.modulith.events.staleness.resubmitted=1s")).isEqualTo(2);
+    }
+
+    /** Fails the first call, then lets the re-sent call run for 4 s; returns all calls, with one effect. */
+    private int callsOfASlowReSentListener(String... staleness) {
+        try (var instance = Instance.start(database, staleness)) {
+            var id = instance.publish(Mode.THROW);
+            await().atMost(Duration.ofSeconds(2)).until(() -> "FAILED".equals(instance.status(id)));
+            instance.behaviour().set(id, Mode.HANG);
+            await().atMost(Duration.ofSeconds(5)).until(() -> instance.behaviour().calls(id) == 2);
+
+            await().pollDelay(Duration.ofSeconds(4)).until(() -> true);
+            instance.behaviour().releaseHangs();
+            await().atMost(Duration.ofSeconds(5)).until(() -> "COMPLETED".equals(instance.status(id)));
+            report("re-sent call of 4 s with " + String.join(", ", staleness), instance, id);
+            assertThat(instance.effects(id)).isEqualTo(1);
+            return instance.behaviour().calls(id);
+        }
+    }
+
+    private static void report(String label, Instance instance, UUID id) {
+        System.out.println(label + ": status " + instance.status(id) + ", calls " + instance.behaviour().calls(id)
+                + ", duplicates " + instance.behaviour().duplicates(id) + ", effects " + instance.effects(id));
+    }
+}

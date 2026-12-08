@@ -5,15 +5,12 @@ import static org.awaitility.Awaitility.await;
 
 import example.resubmission.ListenerBehaviour.Mode;
 import java.time.Duration;
-import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.modulith.events.EventPublication;
 import org.springframework.test.context.TestPropertySource;
 
-/** The job calls resubmit only, never applyAbandonPolicy. A fixed order shows that released hangs do not disturb later tests. */
+/** The job calls resubmit only, never applyAbandonPolicy. */
 @TestPropertySource(properties = "resubmission.job.apply-abandon-policy=false")
-@TestMethodOrder(MethodOrderer.MethodName.class)
 class ResubmitTest extends ResubmissionTestSupport {
 
     @Test
