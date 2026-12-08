@@ -55,7 +55,7 @@ BUILD SUCCESSFUL in 59s
 
 - `ResubmitTest.aHangingListenerIsSentAgainAndAgainAndNeverAbandoned`: `completion_attempts=6`, 6 calls, all still hanging, never abandoned, with N = 3.
 - `AbandonPolicyInJobTest.applyAbandonPolicyStopsTheHangingLoop`: the job calls `applyAbandonPolicy()`, then `resubmit(...)`. Abandoned at `completion_attempts=3` after 3 calls, with no call after that. `applyAbandonPolicy()` reads the stored count, so here N means N calls.
-- **The order matters.** `applyAbandonPolicy()` looks only at `FAILED` publications, and `resubmit(...)` moves every eligible one to `RESUBMITTED`; called after `resubmit`, the policy would find none (read in the jar).
+- **The order matters.** `applyAbandonPolicy()` looks only at `FAILED` publications, and `resubmit(...)` moves every eligible one to `RESUBMITTED`; called after `resubmit`, the policy finds none. **Manual try**, 2026-12-08: with the two calls swapped in `ResubmitJob`, `AbandonPolicyInJobTest` times out after 30 s without an abandon; a swapped job cannot stay in CI next to the right one.
 
 ### 5. Completion mode `update`: an abandoned publication stays, marked
 
