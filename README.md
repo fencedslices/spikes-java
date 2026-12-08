@@ -16,7 +16,7 @@ Small, separate tries of one option each, made before the option goes into the F
 - Each review checks the spike's `README.md` against its code, so the two do not drift apart.
 - After a rebase or move, the pull request body names the final head that was reviewed.
 - Code comments say in plain words what the code does or guards, and only when needed. They never refer to a spike's question numbers, research notes or reviews; the spike's `README.md` maps each question to its test.
-- A spike is as small as the question allows. It is not blueprint code. The blueprint is written from the spike's result.
+- A spike is as small as the question allows. Its size follows its question: split by question, not by line count. It is not blueprint code. The blueprint is written from the spike's result.
 - Spikes are kept after they are answered. When a newer version of a library or plugin comes out, re-running the spike shows whether the answer changes, and whether a better way can replace an older one.
 
 ## Running a spike
