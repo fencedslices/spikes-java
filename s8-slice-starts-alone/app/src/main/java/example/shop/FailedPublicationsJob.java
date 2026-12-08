@@ -2,16 +2,16 @@ package example.shop;
 
 import org.springframework.modulith.events.FailedEventPublications;
 import org.springframework.modulith.events.ResubmissionOptions;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Re-sends failed event publications of every slice, so it lives in the application, not in a slice.
- * A slice started alone does not get it, and its JVM can still exit by itself.
+ * Re-sends the failed event publications of every slice. Each slice could have its own job instead, choosing its
+ * publications with ResubmissionOptions.withFilter(...). It lives in the application because there is one shared
+ * publication table, so one job with one set of options suffices; a job per slice would need @EnableScheduling in
+ * each slice; and a job in a slice brings the non-daemon scheduler thread into the slice started alone.
  */
 @Component
-@EnableScheduling
 class FailedPublicationsJob {
 
     private final FailedEventPublications failed;

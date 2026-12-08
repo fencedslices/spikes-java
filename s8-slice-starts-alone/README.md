@@ -54,7 +54,7 @@ $ ./gradlew --project-dir s8-slice-starts-alone clean check
 BUILD SUCCESSFUL in 20s
 ```
 
-21 tests pass (2026-12-08); none is disabled.
+23 tests pass (2026-12-08); none is disabled.
 
 ### 1. Starting a slice alone: works, both ways
 
@@ -179,25 +179,40 @@ So `event_publication` exists in the data test, and no other slice's table does 
 
 ### 8. A scheduled job: keeps the JVM running; the job goes in `app`
 
-The blueprint plans one `@Scheduled` job that calls `FailedEventPublications.resubmit(...)`. That call re-sends the failed publications of every slice, so the job is the application's, not a slice's: `app` has it (`FailedPublicationsJob`, with `@EnableScheduling`). Payment's test class path does not include `app`, so `StartsAloneTest.migratesStartsAndExits` still passes, unchanged. `FullStartTest.schedulesTheResubmitJob` asks Spring's `ScheduledTaskHolder` for the scheduled tasks and finds the job.
+The blueprint plans one `@Scheduled` job that calls `FailedEventPublications.resubmit(...)`. That call re-sends the failed publications of every slice. Each slice could have a job of its own instead, choosing its publications with `ResubmissionOptions.withFilter(...)`. The job goes in `app` (`FailedPublicationsJob`) for three reasons:
 
-**Does a job in a slice keep it running? Yes.** With the same job in payment's main code, `StartsAloneTest` failed: `exited within 60 s` (**manual try**, 2026-12-08). A thread dump of the started JVM showed one non-daemon thread besides `DestroyJavaVM`: `scheduling-1`, from the `ThreadPoolTaskScheduler` that Spring Boot creates. To keep this in CI, `example.scheduling.SliceJob` (payment's test sources, outside `example.shop`, so component scanning never finds it) is the same job, and the start test adds it with `--spring.main.sources=example.scheduling.SliceJob`. `StartsAloneTest.aScheduledJobKeepsItRunning` asserts the JVM is still running 10 s after `Started TestPaymentApplication`.
+- There is one shared publication table, so one job with one set of options covers it.
+- A job in each slice would need `@EnableScheduling` in each slice.
+- A job in a slice brings the non-daemon scheduler thread into the slice's `runAlone` (see below).
 
-**What Spring provides.** Spring Boot 4.2.0's `spring.task.scheduling.*` properties are `pool.size`, `shutdown.await-termination`, `shutdown.await-termination-period`, `simple.concurrency-limit` and `thread-name-prefix` (read in the jar's configuration metadata). There is no daemon or keep-alive setting, unlike `spring.task.execution.pool.keep-alive`. Each candidate, started with `SliceJob` (**manual try**, 2026-12-08, 40 s per try):
+`@EnableScheduling` sits on `ShopApplication`, the application's one switch. Spring Modulith's staleness monitor is a `SchedulingConfigurer` without an `@EnableScheduling` of its own, so it runs only once something turns scheduling on (read in the 2.2.0 jar). Moments bring their own switch (see below). Payment's test class path does not include `app`, so `StartsAloneTest.migratesStartsAndExits` passes unchanged. `FullStartTest.schedulesTheResubmitJob` finds the job among the tasks from Spring's `ScheduledTaskHolder`, and finds Spring Boot's `ThreadPoolTaskScheduler` bean.
 
-| Start argument, or change | Exits? |
-|---|---|
-| none | no |
-| `spring.task.scheduling.shutdown.await-termination=true` and `…-period=1s` | no: these act when the context closes, and the context closes in the shutdown hook, which runs only once the JVM exits |
-| `spring.task.scheduling.pool.size=0` | the start fails: `'poolSize' must be 1 or higher` |
-| `spring.threads.virtual.enabled=true` | yes, exit code 0 |
-| a `ThreadPoolTaskSchedulerCustomizer` bean calling `setDaemon(true)` | yes, but it is code, not configuration |
+**Does a job in a slice keep it running? Yes.** With the same job in payment's main code, `StartsAloneTest` failed: `exited within 60 s` (**manual try**, 2026-12-08). A thread dump of the started JVM showed one non-daemon thread besides `DestroyJavaVM`: `scheduling-1`, from the `ThreadPoolTaskScheduler` that Spring Boot creates. In CI, `example.scheduling.SliceJob` stands in for that job. It sits in payment's test sources, outside `example.shop`, so component scanning never finds it. It has its own `@EnableScheduling`, as a slice's job would. A test adds it with `--spring.main.sources=example.scheduling.SliceJob`. `SliceJob` prints the scheduled tasks at start, and the tests below find `scheduled task: example.scheduling.SliceJob.resubmit` in the log. `StartsAloneTest.aScheduledJobKeepsItRunning` asserts the JVM is still running 10 s after `Started TestPaymentApplication`.
 
-So the smallest fix is one property: with `spring.threads.virtual.enabled=true`, Spring Boot builds a `SimpleAsyncTaskScheduler` on virtual threads, and virtual threads are always daemon threads. `StartsAloneTest.virtualThreadsLetItExitWithAScheduledJob` keeps this in CI. Spring Boot's own `spring.main.keep-alive` exists for the reverse case: an application on virtual threads that must keep running.
+**What Spring provides.** Spring Boot 4.2.0's `spring.task.scheduling.*` properties are `pool.size`, `shutdown.await-termination`, `shutdown.await-termination-period`, `simple.concurrency-limit` and `thread-name-prefix` (read in the jar's configuration metadata). There is no daemon or keep-alive setting, unlike `spring.task.execution.pool.keep-alive`. Each candidate was started with `SliceJob`:
 
-**Moments, the other scheduled thread.** Spring Modulith's moments bring their own `@EnableScheduling`, on a nested class of `MomentsAutoConfiguration`. Spring Boot creates its `taskScheduler` only `@ConditionalOnBean` of the scheduling annotation processor (read in the jars). With moments as the only source of `@EnableScheduling`, Boot created no scheduler: neither auto-configuration orders itself against the other, and Boot's was evaluated first. Spring's `ScheduledTaskRegistrar` then falls back to `Executors.newSingleThreadScheduledExecutor()`: a non-daemon `pool-2-thread-1` in the thread dump. That is the moments thread S1 found. No `spring.task.*` property reaches it: with `spring.threads.virtual.enabled=true` and moments on, payment still did not exit. With `SliceJob` added, a configuration of the application's own enables scheduling first, Boot creates its scheduler, and the moments tasks run on it too: `spring.threads.virtual.enabled=true` alone, without the two other start arguments, then let payment exit (**manual try**, 2026-12-08, both).
+| Start argument, or change | Exits? | Shown by |
+|---|---|---|
+| none | no | `aScheduledJobKeepsItRunning` |
+| `spring.task.scheduling.shutdown.await-termination=true` and `…-period=1s` | no. These act when the context closes. The context closes in the shutdown hook, which runs only once the JVM exits. | `theSchedulersShutdownSettingsDoNotLetItExit` |
+| `spring.task.scheduling.pool.size=0` | the start fails: `'poolSize' must be 1 or higher` | **manual try**, 2026-12-08. It stays manual: it is a failed start, not a way out. |
+| `spring.threads.virtual.enabled=true` | yes, exit code 0 | `virtualThreadsLetItExitWithAScheduledJob` |
+| a `ThreadPoolTaskSchedulerCustomizer` bean calling `setDaemon(true)` | yes | **manual try**, 2026-12-08. It stays manual: it is code in the slice, which this spike advises against. |
 
-The property only matters if a slice ever gets a job of its own; then it belongs in the start arguments of the slice's start, like the executor's keep-alive, not in the application. The application must keep running; with the job in `app`, nothing changes for a slice.
+So the smallest fix is one property. With `spring.threads.virtual.enabled=true`, Spring Boot builds a `SimpleAsyncTaskScheduler` on virtual threads, and virtual threads are always daemon threads. `virtualThreadsLetItExitWithAScheduledJob` passes only `SliceJob` and this property, without `--spring.modulith.moments.enabled=false` and without the executor's keep-alive. Spring Boot's own `spring.main.keep-alive` exists for the reverse case: an application on virtual threads that must keep running.
+
+**Moments, the other scheduled thread.** Facts:
+
+- Spring Modulith's `MomentsAutoConfiguration` has a nested class with its own `@EnableScheduling` (read in the 2.2.0 jar).
+- Spring Boot creates its `taskScheduler` only `@ConditionalOnBean` of the scheduling annotation processor (read in the 4.2.0 jar).
+- With no scheduler, Spring's `ScheduledTaskRegistrar` falls back to `Executors.newSingleThreadScheduledExecutor()` (read in the Spring Framework jar).
+- Payment with moments on, `spring.threads.virtual.enabled=true` and no `SliceJob` left a non-daemon `pool-2-thread-1` running on that fallback executor (seen in a thread dump). This is the moments thread that S1 found.
+- With moments on and `spring.threads.virtual.enabled=true`, but no `SliceJob`, payment keeps running: `momentsKeepItRunningEvenOnVirtualThreads`.
+- With `SliceJob` added, the same property lets payment exit, moments on: `virtualThreadsLetItExitWithAScheduledJob`. In `app`, the moments' two tasks show up in `ScheduledTaskHolder` next to the job.
+
+Inference: neither auto-configuration orders itself against the other, and Boot's is evaluated first. With moments as the only source of `@EnableScheduling`, the annotation processor is not there yet when Boot checks, so Boot creates no scheduler and no `spring.task.*` property reaches the fallback thread. A configuration of the application's own, such as `SliceJob`, turns scheduling on before the auto-configurations run, so Boot creates its scheduler and the moments run on it too.
+
+The property matters only if a slice gets a job of its own. Then it goes in the slice's start arguments, like the executor's keep-alive, not in `app`'s configuration, because `app` must keep running. With the job in `app`, a slice needs nothing.
 
 ## Surprises
 
@@ -210,4 +225,4 @@ The property only matters if a slice ever gets a job of its own; then it belongs
 - **A slice's history starts with a baseline row once `__root` exists** (see 7). S7's slice histories had none, because each slice met an empty schema.
 - **In a data test the schema switch does nothing** (see 7): the registry is not imported at all, so `event_publication` must come from `__root`.
 - **A scheduled job keeps a started slice running**, and no `spring.task.scheduling.*` property changes that (see 8). `spring.threads.virtual.enabled=true` does.
-- **Moments enable scheduling too, on a thread no property reaches** (see 8): without a scheduling configuration of the application's own, Spring falls back to a plain single-thread executor. In `app`, the resubmit job's `@EnableScheduling` gives Boot's scheduler to the moments as well; `ScheduledTaskHolder` lists two `Moments` tasks next to the job, so `FullStartTest` checks that the job is among the tasks, not that it is the only one.
+- **Moments enable scheduling too, on a thread no property reaches** (see 8). In `app` they add two tasks next to the job, so `FullStartTest` checks that the job is among the tasks.
