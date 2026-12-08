@@ -17,7 +17,7 @@ class SchemaInitializationOnDataTest {
 
     @Test
     void startsWithoutTheEventRegistryOrItsSchemaScript() {
-        assertThat(context.getBeansOfType(EventPublicationRepository.class)).isEmpty();
         assertThat(context.containsBean("databaseSchemaInitializer")).isFalse();
+        assertThat(context.getBeansOfType(EventPublicationRepository.class)).isEmpty();
     }
 }

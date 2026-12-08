@@ -13,13 +13,13 @@ Sub-questions:
 4. Does checkout's `checkout.yml`, imported with `spring.config.import`, load? Inside `app`, which value wins when `app` sets the same key?
 5. Does `app`'s class path stay free of slices' `application.*` files?
 6. Does `app`'s `verify()` still see exactly `checkout` and `payment`, with `shared-schema`'s classes outside module detection?
-7. Does a plain `@DataJdbcTest` in a slice run the event table's migration from `shared-schema` (`db/migration/__root`) together with the slice's own migrations, while the slice has the JDBC event registry on its class path? Which history tables does it write, which tables does it see, and does `spring.modulith.events.jdbc.schema-initialization.enabled=false` keep the registry's own schema script off?
+7. Does a plain `@DataJdbcTest` in a slice run `shared-schema`'s `__root` migration with the slice's own? Which history tables does it write, and which tables does it see? Does the event registry's schema switch matter there?
 
 **Overall result: works with a workaround.** An imported file overrides the file that imports it (see 4), so the application's own values go into a later document of its `application.yml`. A plain data test runs `__root` with the slice's own migrations and needs nothing extra (see 7).
 
 ## Research it comes from
 
-R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository (private for now), researched 2026-12-05. It builds on S7 (research R9). Question 7 comes from the blueprint's SPEC, iteration 2, written 2026-12-08: S7 ran data tests without the event registry and without `__root`, and S8 had used `__root` only in a module test and when the slice started alone.
+R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository (private for now), researched 2026-12-05. It builds on S7 (research R9). Question 7 comes from the blueprint's SPEC, iteration 2 (2026-12-08). S7's data tests had no event registry and no `__root`.
 
 ## Layout
 
@@ -49,8 +49,8 @@ The build is S1's, with two additions: the `shared-schema` module, and a third c
 ## Results
 
 ```
-$ ./gradlew --project-dir s8-slice-starts-alone check
-BUILD SUCCESSFUL in 35s
+$ ./gradlew --project-dir s8-slice-starts-alone clean check
+BUILD SUCCESSFUL in 20s
 ```
 
 18 tests pass (`clean check`, 2026-12-08); none is disabled.
@@ -148,7 +148,7 @@ payment data test: root history [1 event publication], payment history [0 << Fly
 checkout data test: root history [1 event publication], checkout history [0 << Flyway Baseline >>, 1 checkout order]
 ```
 
-The slice history starts with a baseline row, unlike S7's data tests: `__root` runs first, so the slice's Flyway meets a schema that is not empty and writes a baseline marker before its own `V1`. The data test gets Modulith's Flyway strategy because `spring-modulith-runtime` lists `SpringModulithRuntimeAutoConfiguration` in `META-INF/spring/org.springframework.boot.data.jdbc.test.autoconfigure.AutoConfigureDataJdbc.imports` (read in the 2.2.0 jar, as in S7).
+The slice history starts with a baseline row, unlike S7's data tests: `__root` runs first, so the slice's Flyway meets a schema that is not empty and writes a baseline marker before its own `V1`. The data test gets Modulith's Flyway strategy because `spring-modulith-runtime` lists `SpringModulithRuntimeAutoConfiguration` in `META-INF/spring/org.springframework.boot.data.jdbc.test.autoconfigure.AutoConfigureDataJdbc.imports` (**manual try**, 2026-12-08, read in the 2.2.0 jar as in S7; the effect, the slice's Flyway history, is asserted above).
 
 **Tables the data test sees.** The `seesTheEventTableAnd…TablesOnly` tests assert the complete list of tables in `public`:
 
@@ -157,9 +157,9 @@ payment data test: tables [event_publication, flyway_schema_history, flyway_sche
 checkout data test: tables [checkout_order, event_publication, flyway_schema_history, flyway_schema_history_checkout]
 ```
 
-So `event_publication` exists in the data test, and no other slice's table does.
+So `event_publication` exists in the data test, and no other slice's table does (no other slice's migrations are on the slice's test class path).
 
-**The registry's own schema script.** In the 2.2.0 jars only `spring-modulith-runtime` adds to a data test's imports. `JdbcEventPublicationAutoConfiguration`, which holds the registry and its schema script (the `databaseSchemaInitializer` bean, under `spring.modulith.events.jdbc.schema-initialization.enabled`), is listed only in `spring-modulith-events-jdbc`'s `AutoConfiguration.imports`, which a data test does not read (read in the jars on 2026-12-08). Three tests back this:
+**The registry's own schema script.** Of the Spring Modulith 2.2.0 jars, only `spring-modulith-runtime` adds to a data test's imports (`SpringModulithRuntimeAutoConfiguration`). The registry and its schema script (the `databaseSchemaInitializer` bean) come from `JdbcEventPublicationAutoConfiguration`. That class is listed only in `spring-modulith-events-jdbc`'s `AutoConfiguration.imports`, which a data test does not read (**manual try**, 2026-12-08: read in the jars; which imports file lists a class cannot be asserted without parsing jars, and the effect is asserted by the tests below). Three tests back this:
 
 - `ChargeDataTest.startsWithoutTheEventRegistryOrItsSchemaScript`: no `EventPublicationRepository` bean and no `databaseSchemaInitializer` bean.
 - `SchemaInitializationOnDataTest` does the same with the switch set to `true`, and still finds neither. In a data test the switch makes no difference; `event_publication` comes from `__root` alone.
@@ -173,7 +173,8 @@ So `event_publication` exists in the data test, and no other slice's table does.
 | a second migration added to `payment` (and, separately, to `checkout`) | that slice's history and table tests |
 | `EventPublicationAutoConfiguration`, `JdbcEventPublicationAutoConfiguration` and `JacksonEventSerializationConfiguration` listed in a test-only `META-INF/spring/…AutoConfigureDataJdbc.imports` in payment | both `startsWithoutTheEventRegistryOrItsSchemaScript` tests: `Expecting empty but was: {"jdbcEventPublicationRepository"=…JdbcEventPublicationRepositoryV2…}` |
 | `schema-initialization.enabled: true` in payment's `application.yml` | `PaymentModuleTest.startsTheEventRegistryWithoutItsSchemaScript` (`Expecting value to be false but was true`); the data tests still pass |
-| `JdbcEventPublicationAutoConfiguration` excluded in payment's `application.yml` | `PaymentModuleTest` cannot start its context, so the "registry is there" half fails as an error, not as an assertion |
+| the same imports file as above, plus `schema-initialization.enabled: true` in payment's `application.yml` | both `startsWithoutTheEventRegistryOrItsSchemaScript` tests, on their first assertion, `databaseSchemaInitializer`: `Expecting value to be false but was true` |
+| `JdbcEventPublicationAutoConfiguration` excluded in payment's `application.yml` | `PaymentModuleTest` cannot start its context, so the "registry is there" half fails as an error, not as an assertion; the build is still red, and `handledEventIsRecordedInTheRootEventTable` also needs the registry |
 
 ## Surprises
 
