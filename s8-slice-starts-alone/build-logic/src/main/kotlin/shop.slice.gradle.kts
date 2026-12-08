@@ -18,6 +18,7 @@ dependencies {
 
     // What a slice needs to test itself and to start alone: its own migrations on its own PostgreSQL.
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jdbc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-flyway")
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
     testImplementation("org.springframework.modulith:spring-modulith-starter-jdbc")

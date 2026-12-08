@@ -8,4 +8,5 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jdbc")
     implementation("org.springframework.modulith:spring-modulith-events-api")
     testImplementation(testFixtures(project(":shared-schema")))
+    testImplementation("org.springframework.modulith:spring-modulith-events-core") // EventPublicationRepository, to check the registry
 }
