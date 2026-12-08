@@ -48,6 +48,7 @@ record Instance(ConfigurableApplicationContext context) implements AutoCloseable
 
     @Override
     public void close() {
+        behaviour().releaseHangs();
         context.close();
     }
 }

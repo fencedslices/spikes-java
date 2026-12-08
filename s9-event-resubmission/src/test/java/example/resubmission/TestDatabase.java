@@ -1,13 +1,11 @@
-package example.database;
+package example.resubmission;
 
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** One PostgreSQL per application context. Outside example.resubmission, so no component scan finds it. */
-@Configuration(proxyBeanMethods = false)
-public class TestDatabase {
+/** One PostgreSQL per application context. Not a @Configuration, so only an @Import brings it in. */
+class TestDatabase {
 
     @Bean
     @ServiceConnection

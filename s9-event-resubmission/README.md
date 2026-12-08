@@ -1,6 +1,6 @@
 # s9: Failed event publications are re-sent and abandoned, and their effect happens once
 
-Run on 2026-12-08, macOS, JDK 25.0.2, Docker 29.5.2. From blueprint issue #27.
+Run on 2026-12-08, macOS, JDK 25.0.2, Docker 29.5.2.
 
 ## Question
 
@@ -11,7 +11,6 @@ Does Spring Modulith 2.2's failed-publication path work as the blueprint plans, 
 3. Abandon: is a publication abandoned on its Nth failed attempt without `applyAbandonPolicy()`? Do staleness failures count? What does `AbandonedEventPublications.findAll()` return?
 4. A listener that only hangs never throws. Does the job send it again and again, and does `applyAbandonPolicy()` in the job stop that?
 5. All of it with `spring.modulith.events.completion-mode=update`: what does an abandoned publication look like?
-
 6. Once only: does the listener's effect happen exactly once, enforced by a unique constraint, under a double delivery, a hanging listener sent again, a restart during processing, two instances, and settings that race?
 
 **Overall result: works with two workarounds.** The job must call `applyAbandonPolicy()` before `resubmit(...)`, or a hanging listener is sent again forever (see 4). The application needs its own `@EnableScheduling`; Spring Modulith Moments switch it on too, but a slice that turns Moments off (as S8's start-alone test does) loses the staleness check silently (see 1). The effect happens once when the listener writes it with `INSERT ... ON CONFLICT DO NOTHING` on a unique key (see 6).
@@ -32,10 +31,10 @@ Test settings (`src/test/resources/application.yml`): staleness `published`, `pr
 
 ```
 $ ./gradlew --project-dir s9-event-resubmission clean check
-BUILD SUCCESSFUL in 2m 29s
+BUILD SUCCESSFUL in 2m 6s
 ```
 
-19 tests pass; none is disabled.
+21 tests pass; none is disabled.
 
 ### 1. Staleness: works for a hanging listener; needs scheduling
 
@@ -68,7 +67,7 @@ BUILD SUCCESSFUL in 2m 29s
 
 - **Tested:** staleness does not stop a hanging call. `ResubmitTest.aHangingListenerIsSentAgainAndAgainAndNeverAbandoned` has 6 calls of one event hanging at once, each on its own executor thread.
 - **Not tested:** with N attempts a hung event holds up to N threads, and once the pool is full, healthy listeners queue behind them. So the SPEC bounds a listener's run time (for example a transaction or statement timeout) and sizes the executor.
-- **Computed:** before a hung publication is abandoned, about N × (`processing` + `check-interval` + job interval) passes: 3 × (5 + 1 + 1) min, about 20 minutes with the values proposed below.
+- **Computed:** before a hung publication is abandoned, about N × (`processing` + `check-interval` + job interval) passes: 3 × (10 + 1 + 1) min, about 36 minutes with the values proposed below.
 
 ### 5. Completion mode `update`: an abandoned publication stays, marked, but not for good
 
@@ -82,19 +81,22 @@ With the default, `delete`, an abandoned publication is deleted like a completed
 
 All in `OnceOnlyTest`, with the default completion timing unless named. "Calls" counts listener calls, "duplicates" the calls whose insert found the row already there.
 
-- **Double delivery.** By default (`spring.modulith.events.completion=in-listener`) Modulith marks the publication completed in the listener's own transaction, just before it commits (`InTransactionCompletionRegisteringAdvisor`, read in the jar), so there is no window: `withCompletionInTheListenerTheEffectAndTheCompletionCommitTogether` holds the call after its commit and finds the row `COMPLETED`, with no second call in 4 s. With `in-interceptor`, completion comes in a new transaction after the listener's commit. A `TransactionSynchronization.afterCommit` that waits opens that window: `withCompletionAfterTheListenerADeliveryBetweenCommitAndCompletionIsAbsorbed` sees the effect written and the row still `PROCESSING`; staleness and the job send it again. Result: 2 calls, 1 duplicate, 1 effect, `COMPLETED`; the held call, released, leaves it `COMPLETED`.
-- **Handling the duplicate.** `ON CONFLICT DO NOTHING` neither throws nor fails the transaction, so the second call completes the publication. Not tested: a plain `INSERT` would throw `DuplicateKeyException`, PostgreSQL aborts the transaction, so catching it does not help, and the publication fails again on every resubmission until it is abandoned.
-- **Hanging listener sent again.** `aHangingListenerAndItsSecondCopyBothFinishWithOneEffect`: staleness fails the hanging call, the job starts a second copy, both are released: 2 calls, 1 duplicate, 1 effect, `COMPLETED`.
-- **Restart during processing.** `aPublicationLeftInProcessingByAStoppedApplicationIsSentAgainAfterARestart`: the first application is closed while its call hangs (the call ignores interrupts, like a stuck call). The row stays `PROCESSING`; a new application on the same database marks it failed after `processing`, sends it again and completes it: 1 call there, 1 effect.
-- **Two instances.** `twoInstancesRunningTheJobSendAFailedPublicationOnce`: two applications on one database, both running the job every 100 ms, 50 failed publications. Three runs on 2026-12-08: a re-sent 30, 27 and 26, b 20, 23 and 24; none sent twice, no duplicates. The claim is the conditional `UPDATE ... SET STATUS = 'RESUBMITTED' ... AND STATUS != 'RESUBMITTED'` (read in the jar). Not tested: it also succeeds on a `PROCESSING` row, so an instance working from an older list can send a publication the other has just started; the unique key absorbs that copy. The test asserts one effect per event and at least one re-send, not the split.
-- **Settings that race.** A re-sent call moves to `PROCESSING` when it starts, and `processing` counts from the resubmission. `aReSentListenerSlowerThanProcessingGetsASecondCopy`: a re-sent call of 4 s with `processing` 2 s and `resubmitted` 10 s gets a second copy (3 calls, 1 duplicate). `aReSentListenerFasterThanProcessingRunsOnceWhateverResubmittedIs`: `processing` 10 s, `resubmitted` 1 s, 2 calls. The rule: `processing` must exceed the slowest listener run, also for a re-sent call; `resubmitted` only covers the wait for a thread; `min-age` plays no part, since it counts from the publication (see 2); `check-interval` only delays the copy.
+- **Double delivery, default timing.** `withCompletionInTheListenerTheEffectAndTheCompletionCommitTogether` holds the call after its commit and finds the row already `COMPLETED`, with no second call in 4 s. Why, read in the jar, not tested: with `spring.modulith.events.completion=in-listener` (the default), `InTransactionCompletionRegisteringAdvisor` marks the publication completed in the listener's own transaction, just before it commits.
+- **Double delivery, `in-interceptor`.** Completion comes in a new transaction after the listener's commit. A `TransactionSynchronization.afterCommit` that waits opens that window: `withCompletionAfterTheListenerADeliveryBetweenCommitAndCompletionIsAbsorbed` sees the effect written and the row still `PROCESSING`; staleness and the job send it again. Result: 2 calls, 1 duplicate, 1 effect, `COMPLETED`; the held call, released, leaves it `COMPLETED`.
+- **Handling the duplicate.** `ON CONFLICT DO NOTHING` neither throws nor fails the transaction, so the second call completes the publication. With a plain `INSERT` the second call would throw before it counts as a duplicate, so the `in-interceptor` test and `aHangingListenerAndItsSecondCopyBothFinishWithOneEffect` would fail. Not tested: PostgreSQL aborts a transaction after the failed insert, so catching `DuplicateKeyException` does not help; the publication then fails again on every resubmission until abandoned, if the first copy never completes it.
+- **Hanging listener sent again.** `aHangingListenerAndItsSecondCopyBothFinishWithOneEffect`: staleness fails the hanging call, the job starts a second copy, both are released: 2 calls, 1 duplicate, 1 effect, `COMPLETED`. Not tested: if copy 1 has inserted but not yet committed, copy 2's insert waits on the row lock and holds a second thread until copy 1 ends.
+- **Restart during processing, stuck call.** `aPublicationLeftInProcessingByAStoppedApplicationIsSentAgainAfterARestart`: the first application is closed while its call hangs and ignores interrupts, as a stuck call would. Read straight from the database after the close, the row is `PROCESSING`. A new application on the same database marks it failed after `processing`, sends it again and completes it: 1 call there, 1 effect. A graceful stop, where the interrupted call throws, is not examined.
+- **Two instances can send a publication twice; the key keeps the effect once.** `twoInstancesMaySendAPublicationTwiceAndTheKeyAbsorbsIt`: two applications, both running the job every 100 ms, 50 failed publications. It asserts that both instances re-send, every event is re-sent at least once, every extra send is an absorbed duplicate, and one effect per event. Printed, not asserted, in six runs on 2026-12-08: b re-sent 20 to 24 of the 50, and 0, 0, 0, 0, 2 and 0 publications were sent twice, each extra send absorbed as a duplicate; another run, on a reviewer's machine, saw 16 of 50 sent twice, 16 duplicates. `anInstanceWorkingFromAnOlderListSendsAPublicationTheOtherHasStarted` makes it happen every time: b reads the failed publication and waits in `withFilter(...)`, which runs before the claim; meanwhile a re-sends and starts it; then b claims and sends it too. 2 re-sent calls, 1 duplicate, 1 effect. The claim, `UPDATE ... SET STATUS = 'RESUBMITTED' ... AND STATUS != 'RESUBMITTED'`, also succeeds on a `PROCESSING` row (read in the jar).
+- **Settings that race.** `aReSentListenerSlowerThanProcessingGetsASecondCopy`: a re-sent call of 4 s with `processing` 2 s and `resubmitted` 10 s gets a second copy (3 calls, 1 duplicate). `aReSentListenerFasterThanProcessingRunsOnceWhateverResubmittedIs`: `processing` 10 s, `resubmitted` 1 s, 2 calls, no duplicate. `processingCountsFromThePublicationSoWaitingForAThreadUsesItUp`: with one executor thread, a call that waited 4 s for it is marked failed 947 to 1400 ms after it began (three runs), with `processing` 5 s, while it still runs. Why, read in the jar, not tested: staleness compares `last_resubmission_date` (set to the publication date on insert), and marking a call `PROCESSING` sets no date. **The rule:** `processing` must exceed the longest wait for a thread (bounded by `published` and `resubmitted`) plus the slowest listener run, for a first and a re-sent call alike. `min-age` plays no part, since it counts from the publication (see 2); `check-interval` only delays the copy.
+
+**For the SPEC, the effect guard:** (a) the unique key is per listener and event, or a business key; a key on the event id alone would make a second listener of the same event skip its work. (b) The guarded insert is the listener's first statement, and 0 rows inserted means return at once. (c) Effects outside the database (HTTP calls, mail) need idempotency keys downstream; the database key cannot cover them.
 
 ## Times for the SPEC, and why
 
 | Setting | Proposal | Why |
 |---|---|---|
-| `staleness.processing` | 5m | Longer than the slowest listener run, first or re-sent. Too short, and a slow but working call gets a second copy while it still runs (see 6). |
-| `staleness.published`, `.resubmitted` | 5m | Time a call may wait for a free executor thread. |
+| `staleness.processing` | 10m | Longer than the longest wait for a thread (at most `published` or `resubmitted`) plus the slowest listener run, first or re-sent. Too short, and a slow but working call gets a second copy while it still runs (see 6). |
+| `staleness.published`, `.resubmitted` | 5m | Time a call may wait for a free executor thread; `processing` must cover it too. |
 | `staleness.check-interval` | 1m | Adds at most one interval to the times above. |
 | job interval | 1m | Retries come once per run: there is no back-off. |
 | job `min-age` | 1m | Counts from the publication, not the last failure (see 2), so it only keeps a fresh publication out. |
@@ -111,3 +113,5 @@ The job calls `applyAbandonPolicy()` before `resubmit(...)`, the application has
 - **`ABANDONED` is not final:** a hanging call that ends later completes the publication (see 5).
 - **`resubmit` then `applyAbandonPolicy` never abandons a hanging listener**; the reverse order does (see 4).
 - **Completion is marked inside the listener's transaction by default**, so a delivery after the effect's commit needs `in-interceptor` to happen at all (see 6).
+- **Two instances can send the same publication twice**: the claim also succeeds on a row the other instance has started (see 6).
+- **`processing` counts from the publication or resubmission, not from the start of the call**, so time spent waiting for a thread uses it up (see 6).
