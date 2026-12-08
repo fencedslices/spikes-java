@@ -10,8 +10,11 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 
 /** Cross-slice: the whole application, its schema rules, the shared __root migration and the imported checkout.yml. */
 @SpringBootTest
@@ -23,6 +26,12 @@ class FullStartTest {
 
     @Autowired
     Checkout checkout;
+
+    @Autowired
+    ScheduledTaskHolder scheduled;
+
+    @Autowired
+    ApplicationContext context;
 
     @Test
     void everyTableBelongsToASliceOrToTheSharedEventTable() {
@@ -38,6 +47,13 @@ class FullStartTest {
                 WHERE c.contype = 'f' AND s.relnamespace = current_schema()::regnamespace
                   AND split_part(s.relname, '_', 1) <> split_part(t.relname, '_', 1)
                 """, String.class)).isEmpty();
+    }
+
+    @Test
+    void schedulesTheResubmitJob() {
+        assertThat(scheduled.getScheduledTasks()).extracting(task -> task.getTask().toString())
+                .contains("example.shop.FailedPublicationsJob.resubmit");
+        assertThat(context.getBeansOfType(ThreadPoolTaskScheduler.class)).as("Spring Boot's scheduler").isNotEmpty();
     }
 
     @Test
