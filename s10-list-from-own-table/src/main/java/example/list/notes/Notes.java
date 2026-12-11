@@ -1,6 +1,5 @@
 package example.list.notes;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -21,7 +20,7 @@ public class Notes {
 
     @Transactional
     public Note add(String text) {
-        var now = Instant.now();
+        var now = Note.now();
         return saved(notes.save(new Note(null, text, now, now, null)));
     }
 

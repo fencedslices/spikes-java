@@ -29,13 +29,13 @@ A "request" is one call of a `@Transactional` service method; HTTP adds nothing 
 
 Spring Boot 4.2.0 and Spring Modulith 2.2.0: the latest releases on Maven Central, checked 2026-12-11 (`maven-metadata.xml`: `release` 4.2.0 and 2.2.0, both from 2026-11-19), and the versions the other spikes use. Spring Data JDBC 4.2.0, Flyway 12.11.0, PostgreSQL driver 42.7.14, Testcontainers 2.0.5 and Awaitility 4.3.0, all managed by Boot; `postgres:18-alpine`; Gradle 9.9.3, the shared wrapper. Test settings: completion mode `update`, so the tests can read a publication's status; Moments off; the resend job off.
 
-Two things the build needs, both found by a failing build on 2026-12-11: `-parameters`, or the upsert's named parameters do not bind (as in S6); and `spring-modulith-events-core` on the compile classpath, for `EventPublicationRegistry`, which the starter puts on the runtime classpath only.
+Three things found by failing builds on 2026-12-11: `-parameters`, or the upsert's named parameters do not bind (as in S6); `spring-modulith-events-core` on the compile classpath, for `EventPublicationRegistry`, which the starter puts on the runtime classpath only; and times cut to microseconds (`Note.now()`), because on Linux `Instant.now()` has nanoseconds, PostgreSQL keeps microseconds, and the note a write returns did not equal the note the list read back (seen in CI, not on macOS).
 
 ## Results
 
 ```
 $ ./gradlew --project-dir s10-list-from-own-table clean check
-BUILD SUCCESSFUL in 23s
+BUILD SUCCESSFUL in 25s
 ```
 
 8 tests pass; none is disabled.
@@ -85,14 +85,14 @@ So "written by key" is enough for notes that are only added; for notes that chan
 
 | Variant | Files (lines) | Own lines |
 |---|---|---|
-| A. List from the own table, read-your-own-write | `ListApplication` 12, `Note` 14, `NoteRepository` 10, `Notes` 34 (without its 8 event lines), `V2__note.sql` 9 | **79** |
+| A. List from the own table, read-your-own-write | `ListApplication` 12, `Note` 20, `NoteRepository` 10, `Notes` 33 (without its 8 event lines), `V2__note.sql` 9 | **84** |
 | B. Copy from the event, written by key and version; a screen waits for its key | `NoteSaved` 8, the event lines of `Notes` 8, `NoteCopy` 9, `NoteCopyRepository` 21, `NoteCopier` 20, `Board` 24 (with `has`, 3 of them), `V3__note_copy.sql` 8, `ResubmitJob` 31 | **129** |
 | C. A screen waits for "everything up to my last write" | `Board.caughtUpTo` with its imports and field, 11; one build line | **12** |
 | D. Own position machinery (counter table, applied positions, watermark, position header) | not built: no test needed it, except the incremental reader in 2 | **0** |
 
 ## Recommendation
 
-- **A list in the slice that writes: read the own table.** Spring Data JDBC and a transactional write are enough; no position code (79 lines, all of them the slice's ordinary code).
+- **A list in the slice that writes: read the own table.** Spring Data JDBC and a transactional write are enough; no position code (84 lines, all of them the slice's ordinary code).
 - **A copy in another slice:** an `@ApplicationModuleListener` that upserts by key with the source row's `@Version` as guard, plus S9's resend job. A screen that waits for its own write polls the copy by the key the write returned (3 lines). A screen that must wait for everything up to its last write asks the publication registry (`caughtUpTo`, 12 lines), within the limits listed in 2.
 - **Heavier position machinery is justified exactly when a reader reads incrementally, "only what is newer than what I have seen", and must not miss a row** (for example a change feed, a push stream that resumes, or a cache that applies only new rows), and re-reading the whole list or a key set is not an option. `OwnTableTest.aReaderThatKeepsTheNewestTimeItSawMissesALateCommit` shows that time order is not commit order. Reasoned, not tested: the same holds when the copy lives where the publication registry cannot be read (another database or process), because `caughtUpTo` then has nothing to ask.
 
