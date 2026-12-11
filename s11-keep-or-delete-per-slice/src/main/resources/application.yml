@@ -1,0 +1,15 @@
+spring:
+  modulith:
+    moments:
+      enabled: false
+    events:
+      completion-mode: update # completed rows stay until the purge removes them
+      jdbc:
+        schema-initialization:
+          enabled: false # the tables come from the Flyway migrations
+events:
+  retention:
+    purge:
+      interval: 1h
+    slices: # per slice package; a slice not listed keeps nothing (retention 0)
+      "[example.retention.billing]": 30d
