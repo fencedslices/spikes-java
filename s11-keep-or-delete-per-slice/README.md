@@ -1,6 +1,6 @@
 # s11: Keep or delete finished event publications, per slice
 
-Run on RUN_DATE.
+Run on 2026-12-11, macOS, JDK 25.0.2, Docker 29.5.2, and in CI (ubuntu-latest, JDK 25).
 
 ## Question
 
@@ -29,8 +29,11 @@ The build adds `spring-modulith-events-core` to the compile classpath (one line)
 ## Results
 
 ```
-RESULT_BLOCK
+$ ./gradlew --project-dir s11-keep-or-delete-per-slice clean check
+BUILD SUCCESSFUL in 1m 21s
 ```
+
+14 tests pass; none is disabled. In CI the same build took 38 s.
 
 ### 1. What Spring Modulith 2.2.0 offers
 
@@ -107,6 +110,8 @@ A `mailing` row lives until the next purge run, not until completion. A slice th
 - `serialized_event` = `{"orderId":"<uuid>"}`
 - `event_type` = `example.retention.ordering.OrderPlaced`
 - `listener_id` = `example.retention.billing.BillingListener.on(example.retention.ordering.OrderPlaced)`
+
+A whole kept row, printed by the test: `{id=b0c55dde-..., listener_id=example.retention.billing.BillingListener.on(example.retention.ordering.OrderPlaced), event_type=example.retention.ordering.OrderPlaced, serialized_event={"orderId":"c0083387-..."}, publication_date=2026-12-11 02:03:17.246346, completion_date=2026-12-11 02:03:17.26308, status=COMPLETED, completion_attempts=1, last_resubmission_date=2026-12-11 02:03:17.246346}`.
 
 So a kept row holds what the event holds: keeping events to ids keeps personal data out of the kept rows. The other columns are dates, a status and an attempt count.
 
