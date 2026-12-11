@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.events.EventPublication;
+import org.springframework.modulith.events.core.TargetEventPublication;
 
 final class TestSupport {
 
@@ -26,6 +28,11 @@ final class TestSupport {
                 WHERE listener_id = ? AND serialized_event LIKE ? AND serialized_event ~ ?""",
                 listenerId, "%" + noteId + "%", "\"version\":" + version + "[,}]");
         return rows.isEmpty() ? Map.of() : rows.getFirst();
+    }
+
+    /** For a resubmit filter: the publication is the board copier's. The registry hands its own publication type in. */
+    static boolean isCopierPublication(EventPublication publication) {
+        return publication instanceof TargetEventPublication target && target.getTargetIdentifier().getValue().equals(COPIER);
     }
 
     /** Starts a transaction on the connection that blocks every write to the copy table until it ends; reads go on. */
