@@ -16,7 +16,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** One application and one PostgreSQL per test class, with the settings of src/main/resources/application.yml. */
-@SpringBootTest(properties = "events.retention.purge.interval=500ms")
+@SpringBootTest(properties = "events.retention.purge.cron=* * * * * *")
 @Import(TestDatabase.class)
 @DirtiesContext
 abstract class RetentionTestSupport {
@@ -57,6 +57,13 @@ abstract class RetentionTestSupport {
         var rows = jdbc.queryForList("SELECT * FROM " + table + " WHERE listener_id LIKE ? AND serialized_event LIKE ?",
                 "example.retention." + slice + ".%", "%" + id + "%");
         return rows.isEmpty() ? Map.of() : rows.getFirst();
+    }
+
+    /** The status of the row of the listener with this exact id for one event; null if there is none. */
+    String statusOfListener(String listenerId, UUID id) {
+        var statuses = jdbc.queryForList("SELECT status FROM " + MAIN + " WHERE listener_id = ? AND serialized_event LIKE ?",
+                String.class, listenerId, "%" + id + "%");
+        return statuses.isEmpty() ? null : statuses.getFirst();
     }
 
     String status(String slice, UUID id) {

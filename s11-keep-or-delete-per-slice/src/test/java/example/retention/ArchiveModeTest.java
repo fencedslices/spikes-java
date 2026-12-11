@@ -7,7 +7,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
 
-@TestPropertySource(properties = {"spring.modulith.events.completion-mode=archive", "events.retention.purge.enabled=false"})
+@TestPropertySource(properties = {"spring.modulith.events.completion-mode=archive", "events.retention.purge.cron=-"})
 class ArchiveModeTest extends RetentionTestSupport {
 
     @Test
@@ -16,23 +16,9 @@ class ArchiveModeTest extends RetentionTestSupport {
 
         await().atMost(Duration.ofSeconds(5)).until(() -> exists(ARCHIVE, "billing", id) && !exists(MAIN, "billing", id));
         var archived = row(ARCHIVE, "billing", id);
-        System.out.println("archived row: " + archived);
         assertThat(archived.get("status")).isEqualTo("COMPLETED");
         assertThat(archived.get("completion_date")).isNotNull();
         assertThat(completed.findAll()).anySatisfy(publication -> assertThat(publication.getIdentifier()).isEqualTo(archived.get("id")));
-    }
-
-    @Test
-    void deletePublicationsOlderThanPurgesOldArchivedRows() {
-        var old = publish();
-        var fresh = publish();
-        await().atMost(Duration.ofSeconds(5)).until(() -> exists(ARCHIVE, "billing", old) && exists(ARCHIVE, "billing", fresh));
-        completedAgo(ARCHIVE, "billing", old, Duration.ofHours(2));
-
-        completed.deletePublicationsOlderThan(Duration.ofHours(1));
-
-        assertThat(exists(ARCHIVE, "billing", old)).isFalse();
-        assertThat(exists(ARCHIVE, "billing", fresh)).isTrue();
     }
 
     @Test

@@ -5,8 +5,10 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.TestPropertySource;
 
 /** application.yml as shipped: billing keeps its completed publications for 30 days, mailing keeps none. */
+@TestPropertySource(properties = "test.custom-id-listener=true")
 class PerSliceRetentionTest extends RetentionTestSupport {
 
     @Test
@@ -20,17 +22,32 @@ class PerSliceRetentionTest extends RetentionTestSupport {
     }
 
     @Test
-    void aKeptPublicationOlderThanItsRetentionIsPurgedAndNothingElse() {
-        var old = publish("mailing");
+    void aCompletedPublicationWhoseListenerIdNamesNoModuleIsKept() {
+        var id = publish();
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> !exists(MAIN, "mailing", id)
+                && "COMPLETED".equals(statusOfListener(CustomIdListener.ID, id)));
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3))
+                .until(() -> "COMPLETED".equals(statusOfListener(CustomIdListener.ID, id)));
+    }
+
+    @Test
+    void aKeptPublicationIsPurgedAfterItsRetentionAndNotBefore() {
+        var expired = publish("mailing");
+        var notYet = publish();
         var fresh = publish();
-        await().atMost(Duration.ofSeconds(5)).until(() -> "COMPLETED".equals(status("billing", old))
-                && "FAILED".equals(status("mailing", old)) && "COMPLETED".equals(status("billing", fresh)));
+        await().atMost(Duration.ofSeconds(5)).until(() -> "COMPLETED".equals(status("billing", expired))
+                && "FAILED".equals(status("mailing", expired)) && "COMPLETED".equals(status("billing", notYet))
+                && "COMPLETED".equals(status("billing", fresh)));
 
-        completedAgo(MAIN, "billing", old, Duration.ofDays(31));
+        completedAgo(MAIN, "billing", expired, Duration.ofDays(31));
+        completedAgo(MAIN, "billing", notYet, Duration.ofDays(29));
 
-        await().atMost(Duration.ofSeconds(5)).until(() -> !exists(MAIN, "billing", old));
+        await().atMost(Duration.ofSeconds(5)).until(() -> !exists(MAIN, "billing", expired));
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3))
+                .until(() -> "COMPLETED".equals(status("billing", notYet)));
         assertThat(status("billing", fresh)).isEqualTo("COMPLETED");
-        assertThat(status("mailing", old)).isEqualTo("FAILED");
+        assertThat(status("mailing", expired)).isEqualTo("FAILED");
     }
 
     @Test

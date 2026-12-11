@@ -10,6 +10,7 @@ spring:
 events:
   retention:
     purge:
-      interval: 1h
-    slices: # per slice package; a slice not listed keeps nothing (retention 0)
-      "[example.retention.billing]": 30d
+      cron: "0 0 * * * *" # hourly; "-" switches the purge off
+    slices: # per application module; a module not listed keeps nothing (retention 0)
+      billing: 30d
+    # abandoned: 90d # not set: abandoned publications are kept

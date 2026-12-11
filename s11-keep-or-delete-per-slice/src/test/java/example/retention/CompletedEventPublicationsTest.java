@@ -9,7 +9,7 @@ import org.springframework.modulith.events.core.TargetEventPublication;
 import org.springframework.test.context.TestPropertySource;
 
 /** Mode update, no purge job; a throwing listener is abandoned at its first failure. */
-@TestPropertySource(properties = {"events.retention.purge.enabled=false",
+@TestPropertySource(properties = {"events.retention.purge.cron=-",
         "spring.modulith.events.resubmission.abandon-after-attempts=1"})
 class CompletedEventPublicationsTest extends RetentionTestSupport {
 

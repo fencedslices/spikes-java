@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     java
 }
@@ -15,6 +17,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.modulith:spring-modulith-starter-jdbc")
     implementation("org.springframework.modulith:spring-modulith-events-core") // TargetEventPublication: the listener id
+    implementation("org.springframework.modulith:spring-modulith-runtime") // ApplicationModulesRuntime: the slices
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
@@ -27,5 +30,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    timeout = Duration.ofMinutes(10) // a hung container start fails the build
     testLogging { events("passed", "skipped", "failed") }
 }
