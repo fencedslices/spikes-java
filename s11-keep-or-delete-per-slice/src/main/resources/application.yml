@@ -1,0 +1,16 @@
+spring:
+  modulith:
+    moments:
+      enabled: false
+    events:
+      completion-mode: update # completed rows stay until the purge removes them
+      jdbc:
+        schema-initialization:
+          enabled: false # the tables come from the Flyway migrations
+events:
+  retention:
+    purge:
+      cron: "0 0 * * * *" # hourly; "-" switches the purge off
+    slices: # per application module; a module not listed keeps nothing (retention 0)
+      billing: 30d
+    # abandoned: 90d # not set: abandoned publications are kept
