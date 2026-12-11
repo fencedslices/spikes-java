@@ -55,7 +55,7 @@ abstract class RetentionTestSupport {
     /** The row of one slice's listener for one event in the given table; empty if there is none. */
     Map<String, Object> row(String table, String slice, UUID id) {
         var rows = jdbc.queryForList("SELECT * FROM " + table + " WHERE listener_id LIKE ? AND serialized_event LIKE ?",
-                "example.retention." + slice + ".%", "%" + id + "%");
+                listenerOf(slice) + "%", "%" + id + "%");
         return rows.isEmpty() ? Map.of() : rows.getFirst();
     }
 
@@ -64,6 +64,12 @@ abstract class RetentionTestSupport {
         var statuses = jdbc.queryForList("SELECT status FROM " + MAIN + " WHERE listener_id = ? AND serialized_event LIKE ?",
                 String.class, listenerId, "%" + id + "%");
         return statuses.isEmpty() ? null : statuses.getFirst();
+    }
+
+    /** The listener id prefix of a slice's listener: billing.invoices has example.retention.billing.invoices.InvoicesListener. */
+    static String listenerOf(String slice) {
+        var name = slice.substring(slice.lastIndexOf('.') + 1);
+        return "example.retention." + slice + "." + Character.toUpperCase(name.charAt(0)) + name.substring(1) + "Listener.on(";
     }
 
     String status(String slice, UUID id) {

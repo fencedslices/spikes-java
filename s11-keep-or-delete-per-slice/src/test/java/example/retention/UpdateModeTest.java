@@ -17,11 +17,12 @@ class UpdateModeTest extends RetentionTestSupport {
         var id = publish();
 
         await().atMost(Duration.ofSeconds(5)).until(() -> "COMPLETED".equals(status("billing", id))
-                && "COMPLETED".equals(status("mailing", id)));
+                && "COMPLETED".equals(status("mailing", id)) && "COMPLETED".equals(status("billing.invoices", id)));
         assertThat(row(MAIN, "billing", id).get("completion_date")).isNotNull();
         assertThat(row(MAIN, "mailing", id).get("completion_date")).isNotNull();
+        assertThat(row(MAIN, "billing.invoices", id).get("completion_date")).isNotNull();
         assertThat(completed.findAll()).filteredOn(publication -> publication.getEvent().equals(new OrderPlaced(id)))
-                .hasSize(2);
+                .hasSize(3);
     }
 
     @Test

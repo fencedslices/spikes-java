@@ -55,6 +55,7 @@ class EventPublicationsPurge {
     @Scheduled(cron = "${events.retention.purge.cron}")
     void purge() {
         var now = Instant.now();
+        // A row exactly at its retention is deleted; a wall clock cannot tell that instant from the next.
         completed.deletePublications(publication -> module(publication)
                 .map(module -> !publication.getCompletionDate().orElseThrow()
                         .plus(retention.slices().getOrDefault(module, Duration.ZERO)).isAfter(now))

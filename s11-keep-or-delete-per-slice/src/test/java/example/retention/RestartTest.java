@@ -73,7 +73,7 @@ class RestartTest {
     private static String status(ConfigurableApplicationContext context, String slice, UUID id) {
         var statuses = context.getBean(JdbcTemplate.class).queryForList(
                 "SELECT status FROM event_publication WHERE listener_id LIKE ? AND serialized_event LIKE ?",
-                String.class, "example.retention." + slice + ".%", "%" + id + "%");
+                String.class, RetentionTestSupport.listenerOf(slice) + "%", "%" + id + "%");
         return statuses.isEmpty() ? null : statuses.getFirst();
     }
 }

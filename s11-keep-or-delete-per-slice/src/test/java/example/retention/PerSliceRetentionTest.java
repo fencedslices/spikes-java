@@ -22,6 +22,15 @@ class PerSliceRetentionTest extends RetentionTestSupport {
     }
 
     @Test
+    void aNestedModuleWithoutItsOwnKeyIsPurgedThoughItsParentKeeps() {
+        var id = publish();
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> deliveries.calls("billing.invoices", id) == 1);
+        await().atMost(Duration.ofSeconds(5)).until(() -> !exists(MAIN, "billing.invoices", id));
+        assertThat(status("billing", id)).isEqualTo("COMPLETED");
+    }
+
+    @Test
     void aCompletedPublicationWhoseListenerIdNamesNoModuleIsKept() {
         var id = publish();
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -31,7 +32,10 @@ class ArchiveModeTest extends RetentionTestSupport {
         var id = publish();
         await().atMost(Duration.ofSeconds(5)).until(() -> exists(ARCHIVE, "billing", id));
 
-        completed.deletePublications(publication -> true);
+        var offered = new ArrayList<Object>();
+        completed.deletePublications(publication -> offered.add(publication.getIdentifier()));
+
+        assertThat(offered).contains(row(ARCHIVE, "billing", id).get("id"));
 
         // The predicate's matches are read from the archive table, but deleted from the main table.
         assertThat(exists(ARCHIVE, "billing", id)).isTrue();
