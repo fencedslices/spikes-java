@@ -1,0 +1,8 @@
+[versions]
+java = "25"
+spring-boot = "4.2.0"
+spring-modulith = "2.2.0"
+
+[libraries]
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
