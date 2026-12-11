@@ -37,7 +37,7 @@ class ArchiveModeTest extends RetentionTestSupport {
 
         assertThat(offered).contains(row(ARCHIVE, "billing", id).get("id"));
 
-        // The predicate's matches are read from the archive table, but deleted from the main table.
+        // The predicate is offered the archived row and matches it; the row is still in the archive table afterwards.
         assertThat(exists(ARCHIVE, "billing", id)).isTrue();
     }
 }

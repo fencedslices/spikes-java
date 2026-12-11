@@ -59,7 +59,7 @@ The mode applies to abandoned publications too (read: the reference, and `markAb
 
 **One mode for the whole application, not per module or listener.**
 - Read: `spring-modulith-events-core-2.2.0.jar`, `META-INF/spring-configuration-metadata.json`, names one completion-mode property, `spring.modulith.events.completion-mode`, with no per-module or per-listener form. `JdbcEventPublicationAutoConfiguration` builds one `JdbcRepositorySettings` from `CompletionMode.from(environment)`, and one repository from it, which picks its SQL by that one mode. `@ApplicationModuleListener` has no attribute for it (`readOnlyTransaction`, `id`, `condition`, `propagation`). The reference documents only the global property.
-- Tested: `DeleteModeTest.aCompletedPublicationIsDeletedForEverySlice`, one setting deletes both slices' rows.
+- Tested: `DeleteModeTest.aCompletedPublicationIsDeletedForEverySlice`, one setting deletes every listener's rows.
 
 **`CompletedEventPublications` and `AbandonedEventPublications` in 2.2.0** have the same three methods each (read: `javap` on `spring-modulith-events-api-2.2.0.jar`):
 
@@ -78,7 +78,7 @@ void deletePublicationsOlderThan(Duration duration);
 
 **The archive table** needs its own migration (17 lines, copied from the jar) and moves completed rows out of the main table, but it is global too, keeps rows with no end, and the predicate purge does not reach it (see above).
 
-### 2. Two slices, one kept and one removed: works with a 73-line purge
+### 2. Two slices, one kept and one removed: works with a 74-line purge
 
 `completion-mode=update` for the whole application, and `EventPublicationsPurge`:
 
@@ -161,7 +161,7 @@ See the overall result at the top. The blueprint text follows.
 
 Rule 4 in `RULES.md`, which says review checks `completion-mode=update`, becomes:
 
-> 4. The event publication registry runs with `spring.modulith.events.completion-mode=update`, for the whole application; the mode cannot be set per slice, and `archive` is not allowed (the purge refuses to start with it). Completed publications are removed by the one scheduled purge in `app`: it keeps each slice's completed publications for the retention set under `events.retention.slices.<module name>` in `app`'s `application.yml`, not in a slice's own configuration file (one line per module that keeps; a nested module is its own key and does not inherit its parent's), removes the rest at the next run, refuses to start on a key that names no module, and keeps abandoned publications until `events.retention.abandoned`, if set. No transactional listener sets an `id` (neither `@ApplicationModuleListener(id = ...)` nor `@TransactionalEventListener(id = ...)`): the purge cannot trace such a listener to its slice and keeps its rows for ever. Review checks the mode and the retention lines, and that `EventPublicationRetentionRulesTest` in `app` passes (proposed, not built in the spike): it fails when any slice package depends on `CompletedEventPublications`, `AbandonedEventPublications` or `EventPublicationRepository`, and when any transactional event listener sets a non-empty `id`. Events carry ids, not personal data.
+> 4. The event publication registry runs with `spring.modulith.events.completion-mode=update`, for the whole application; the mode cannot be set per slice, and `archive` is not allowed (the purge refuses to start with it). Completed publications are removed by the one scheduled purge in `app`: it keeps each slice's completed publications for the retention set under `events.retention.slices.<module name>` in `app`'s `application.yml`, not in a slice's own configuration file (one line per module that keeps; a nested module is its own key and does not inherit its parent's), removes the rest at the next run, refuses to start on a key that names no module, and keeps abandoned publications until `events.retention.abandoned`, if set. No transactional listener sets an `id` (neither `@ApplicationModuleListener(id = ...)` nor `@TransactionalEventListener(id = ...)`): the purge cannot trace such a listener to its slice and keeps its rows for ever. Review checks the mode and the retention lines, that no slice's own configuration file sets an `events.retention` key, and that `EventPublicationRetentionRulesTest` in `app` passes (proposed, not built in the spike): it fails when any slice package depends on `CompletedEventPublications`, `AbandonedEventPublications` or `EventPublicationRepository`, and when any transactional event listener sets a non-empty `id`. Events carry ids, not personal data.
 
 The blueprint's `README.md`, which still says `delete`, becomes, in its plan:
 
