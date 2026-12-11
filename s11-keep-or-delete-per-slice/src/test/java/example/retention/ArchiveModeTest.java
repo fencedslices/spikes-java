@@ -6,9 +6,14 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+/** The purge refuses archive mode, so it is replaced by a mock here. */
 @TestPropertySource(properties = {"spring.modulith.events.completion-mode=archive", "events.retention.purge.cron=-"})
 class ArchiveModeTest extends RetentionTestSupport {
+
+    @MockitoBean
+    EventPublicationsPurge purge;
 
     @Test
     void aCompletedPublicationMovesToTheArchiveTable() {

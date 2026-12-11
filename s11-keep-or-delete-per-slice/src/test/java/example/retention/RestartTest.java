@@ -1,7 +1,6 @@
 package example.retention;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import example.retention.ordering.OrderPlaced;
@@ -60,12 +59,6 @@ class RestartTest {
             assertThat(deliveries.calls("billing", id)).isZero();
             assertThat(status(second, "billing", id)).isEqualTo("COMPLETED");
         }
-    }
-
-    @Test
-    void aRetentionForANameThatIsNoModuleStopsTheStart() {
-        assertThatThrownBy(() -> start("events.retention.slices.[example.retention.bill]=30d").close())
-                .rootCause().hasMessageContaining("events.retention.slices names no application module: [example.retention.bill]");
     }
 
     private static ConfigurableApplicationContext start(String... properties) {

@@ -6,27 +6,29 @@ Run on 2026-12-11, macOS, JDK 25.0.2, Docker 29.5.2, and in CI (ubuntu-latest, J
 
 Can each slice choose by configuration whether its finished (completed) event publications are deleted, or kept for a retention time (for audit), with Spring Modulith's own features and the least own code? Events carry minimal data. A slice here is an application module in Spring Modulith's sense: a direct sub-package of the application's package (`billing`, `mailing`, `ordering`).
 
+An abandoned publication is one that failed `spring.modulith.events.resubmission.abandon-after-attempts` times and is no longer resubmitted (see S9).
+
 1. What does Spring Modulith 2.2.0 offer: the completion modes and what each does to a completed row; whether the mode can differ per module or per listener; the hooks (`CompletedEventPublications`, `AbandonedEventPublications`, a custom `EventPublicationRepository`, the archive table)?
 2. Two slices in one application: `billing` keeps its completed publications for a retention time, `mailing` keeps none. What is the smallest way, configured per slice?
 3. With restart and resend: are unfinished publications still sent again by the resubmission path of [S9](../s9-event-resubmission/) (`FailedEventPublications`, no republish on restart)? Are kept completed rows never delivered again? Does the purge leave unfinished rows alone?
 4. Data protection: what does a kept row hold, and does purging by age remove the old kept rows and nothing else?
 5. How many own main-code lines does each variant need?
 
-**Overall result: works with a workaround.** The completion mode is one setting for the whole application. Per-slice retention takes `completion-mode=update` plus one scheduled purge (`CompletedPublicationsPurge`, 71 lines). It calls `CompletedEventPublications.deletePublications(predicate)` with a retention per module name from `events.retention.slices` (0 for a module not listed), and `AbandonedEventPublications.deletePublicationsOlderThan` with one application-wide `events.retention.abandoned` (kept if not set). It refuses to start on a key that names no module, and keeps a row whose listener it cannot trace to a module. This is the recommendation; the blueprint text is at the end.
+**Overall result: works with a workaround.** The completion mode is one setting for the whole application, so it stays `update`, and one scheduled purge, `EventPublicationsPurge` (73 lines), removes each slice's completed publications after that slice's retention from the properties. This is the recommendation; the details are in section 2, the blueprint text at the end.
 
 ## Research it comes from
 
-Blueprint issue: keep or delete finished events per slice, 2026-12-11. Read on 2026-12-11: the Spring Modulith reference, "Event Publication Completion" and "Managing Event Publications", <https://docs.spring.io/spring-modulith/reference/events.html> (labelled 2.2.0; the versioned URL `/reference/2.2/events.html` redirects there), and the 2.2.0 jars and their sources jars from Maven Central (`spring-modulith-events-api`, `-events-core`, `-events-jdbc`).
+The blueprint is the Fenced Slices blueprint, kept in the [fencedslices/blueprint](https://github.com/fencedslices/blueprint) repository (private for now); its rules are in [`RULES.md`](https://github.com/fencedslices/blueprint/blob/main/RULES.md). Blueprint issue: keep or delete finished events per slice, 2026-12-11. Read on 2026-12-11: the Spring Modulith reference, "Event Publication Completion" and "Managing Event Publications", <https://docs.spring.io/spring-modulith/reference/events.html> (labelled 2.2.0; the versioned URL `/reference/2.2/events.html` redirects there), and the 2.2.0 jars and their sources jars from Maven Central (`spring-modulith-events-api`, `-events-core`, `-events-jdbc`).
 
 ## Layout and versions
 
 - One Gradle module, laid out as S9.
 - The event `ordering.OrderPlaced(UUID orderId)` has two `@ApplicationModuleListener`s, `billing.BillingListener` and `mailing.MailingListener`. Both hand the call to `Deliveries`, a test stand-in that counts calls and throws when told to.
-- `CompletedPublicationsPurge` is the purge. It runs on `events.retention.purge.cron`; `"-"`, Spring's own value for "off", switches it off.
+- `EventPublicationsPurge` is the purge. It runs on `events.retention.purge.cron`; `"-"`, Spring's own value for "off", switches it off.
 - `RetentionApplication` carries `@EnableScheduling`. Spring Modulith Moments (its time-event feature) would switch scheduling on as well, but they are off, as in S9, so the application switches it on itself.
 - `src/main/resources/application.yml` holds the settings the tests run with: `completion-mode: update`, Moments off, the schema from Flyway, the purge hourly, `billing` kept 30 days, abandoned rows kept.
 - The migrations are S9's event table and the archive table, copied from `spring-modulith-events-jdbc-2.2.0.jar` (`schemas/v2/schema-postgresql-archive.sql`).
-- Each test class has its own context and PostgreSQL (`postgres:18-alpine`, Testcontainers); the purge runs every second, or not at all where it would get in the way. `RestartTest` starts applications one after the other on one PostgreSQL. A Gradle test timeout of 10 minutes fails a hung container start.
+- Each test class has its own context and PostgreSQL (`postgres:18-alpine`, Testcontainers); the purge runs every second, or not at all where it would get in the way. `RestartTest` and `StartupTest` start applications themselves on one PostgreSQL. A Gradle test timeout of 10 minutes fails a hung container start.
 
 Spring Boot 4.2.0 and Spring Modulith 2.2.0: the latest releases on Maven Central, checked on 2026-12-11 (`maven-metadata.xml`, both updated 2026-11-19), and the versions the other spikes use. Testcontainers 2.0.5 and Awaitility 4.3.0, managed by Boot; Gradle 9.9.3, the shared wrapper; JDK 25.
 
@@ -37,11 +39,11 @@ The build adds two artifacts to the compile classpath:
 ## Results
 
 ```
-$ ./gradlew --project-dir s11-keep-or-delete-per-slice clean check --rerun-tasks
-BUILD SUCCESSFUL in 1m 1s
+$ ./gradlew --project-dir s11-keep-or-delete-per-slice clean check --rerun-tasks --no-build-cache
+BUILD SUCCESSFUL in 1m 54s
 ```
 
-15 tests pass; none is disabled.
+17 tests pass (19 runs: one test runs for three keys); none is disabled.
 
 ### 1. What Spring Modulith 2.2.0 offers
 
@@ -76,9 +78,9 @@ void deletePublicationsOlderThan(Duration duration);
 
 **The archive table** needs its own migration (17 lines, copied from the jar) and moves completed rows out of the main table, but it is global too, keeps rows with no end, and the predicate purge does not reach it (see above).
 
-### 2. Two slices, one kept and one removed: works with a 71-line purge
+### 2. Two slices, one kept and one removed: works with a 73-line purge
 
-`completion-mode=update` for the whole application, and `CompletedPublicationsPurge`:
+`completion-mode=update` for the whole application, and `EventPublicationsPurge`:
 
 ```yaml
 events:
@@ -94,9 +96,11 @@ For each completed publication, the purge takes the listener id (`example.retent
 
 - **Kept and removed.** `PerSliceRetentionTest.billingKeepsItsCompletedPublicationAndMailingsIsRemoved`: `mailing`'s row is gone within a purge run; `billing`'s stays `COMPLETED`.
 - **The retention boundary, from both sides.** `PerSliceRetentionTest.aKeptPublicationIsPurgedAfterItsRetentionAndNotBefore`: a `billing` row completed 31 days ago is purged; one completed 29 days ago stays `COMPLETED`, as do a fresh one and a `FAILED` row. The ages are made by moving `completion_date` back in SQL.
-- **A key that names no module stops the start.** `RestartTest.aRetentionForANameThatIsNoModuleStopsTheStart`: `events.retention.slices.[example.retention.bill]=30d` fails the start with `events.retention.slices names no application module: [example.retention.bill]`. A typo cannot silently turn "keep 30 days" into "delete". Package names and prefixes are not keys; only module names are, so a prefix such as `bill` cannot match `billing` by accident.
+- **A key that names no module stops the start.** `StartupTest.aRetentionForANameThatIsNoModuleStopsTheStart`, for the keys `bill`, `biling` and `[example.retention.billing]` (a package, not a module name): each start fails with `events.retention.slices names no application module: [...]`. A typo cannot silently turn "keep 30 days" into "delete". Only module names are keys, so neither a prefix nor a package matches.
+- **Keys are module names, and a nested module is its own key.** Tried on 2026-12-11 with a throw-away nested module `billing.invoices` (an `@ApplicationModule` package inside `billing`), not kept as a test: `ApplicationModules.getModuleByType` returns the nested module `billing.invoices` for its classes, not `billing`. So a listener in a nested module does not get its parent's retention; it gets 0 unless `billing.invoices` is listed itself (as `"[billing.invoices]"` in YAML, since the name has a dot). That the purge accepts such a key is read (`getModuleByName`), not tested.
+- **Archive mode stops the start.** `StartupTest.archiveModeStopsTheStart`: with `completion-mode=archive` the purge refuses to start (it reads the mode with Modulith's public `CompletionMode.from(Environment)`), because its predicate cannot reach the archive table (see 1). `ArchiveModeTest` replaces the purge with a mock for that reason.
 - **A listener that cannot be traced to a module is kept.** `PerSliceRetentionTest.aCompletedPublicationWhoseListenerIdNamesNoModuleIsKept`: a test listener with `@ApplicationModuleListener(id = "custom-audit")` has listener id `custom-audit`, which names no class. Its completed row stays while `mailing`'s goes. The same holds for a listener outside every module (read: `getModuleByType` is then empty).
-- **Abandoned rows have their own retention.** An abandoned row is a failure signal: someone has to look at it. So a slice's retention of 0 must not erase it at once, and if `events.retention.abandoned` is not set, abandoned rows are kept. `AbandonedRetentionTest.anAbandonedPublicationOutlivesItsSlicesRetentionAndGoesAfterItsOwn`, with `abandon-after-attempts=1` and `events.retention.abandoned=7d`: `mailing`'s abandoned row survives the purge while fresh and at 6 days, and is removed at 8 days.
+- **Abandoned rows have their own retention, kept if none is set.** An abandoned row is a failure signal: someone has to look at it. So a slice's retention of 0 must not erase it at once. `AbandonedKeptByDefaultTest.withoutAnAbandonedRetentionAnAbandonedPublicationIsKept`, with `application.yml` as shipped (no `events.retention.abandoned`) and `abandon-after-attempts=1`: an abandoned `mailing` row moved back 365 days stays `ABANDONED` through 2 s of purges every second. `AbandonedRetentionTest.anAbandonedPublicationOutlivesItsSlicesRetentionAndGoesAfterItsOwn`, with `events.retention.abandoned=7d`: the row stays while fresh and at 6 days, although `mailing`'s retention is 0, and is removed at 8 days.
 
 Nothing smaller was found: the mode is global (see 1), `deletePublicationsOlderThan` cannot name a slice, and the predicate is the only per-listener hook in the public API.
 
@@ -125,9 +129,9 @@ Purging by age removes the old kept rows and nothing else: see the boundary test
 
 How it works (read in `JdbcEventPublicationRepositoryV2`): `deletePublications(predicate)` selects every completed row, filters in memory, and deletes the matches by id in batches of 100. Each row becomes a publication that holds its event as a `Supplier`; the event is deserialized only on `getEvent()`, which the purge's predicate never calls. Each row still loads its event class by name. A row whose class is gone (renamed or deleted) is logged and skipped, so the purge never deletes it.
 
-`PurgeVolumeTest.purgeOverTenThousandKeptAndTenThousandExpiredRows` puts 10,000 kept `billing` rows and 10,000 expired `mailing` rows in the table, and runs the purge twice. Its times are printed, not asserted. Four local runs on 2026-12-11 took 217, 460, 393 and 1489 ms for the first purge run, which deletes 10,000 rows. The second purge run, which only reads the 10,000 kept rows, took 54, 78, 84 and 136 ms.
+`PurgeVolumeTest.purgeOverTenThousandKeptAndTenThousandExpiredRows` puts 10,000 kept `billing` rows and 10,000 expired `mailing` rows in the table (completed an hour ago by the database clock), runs the purge twice, and asserts that 10,000 `billing` rows and no `mailing` rows are left. Its times are printed, not asserted. Six local runs on 2026-12-11 took 217, 460, 393, 1489, 1362 and 946 ms for the first purge run, which deletes 10,000 rows. The second purge run, which only reads the 10,000 kept rows, took 54, 78, 84, 136, 220 and 165 ms.
 
-Reasoned from these numbers, not measured beyond them: the cost grows with the kept rows, about 5 to 15 ms per thousand, and every row is held in memory during a run. Up to some hundred thousand kept rows, an hourly purge stays well under a second or a few seconds. Beyond that, replace the predicate call with one SQL `DELETE` per module: `DELETE FROM event_publication WHERE status = 'COMPLETED' AND listener_id LIKE '<module package>.%' AND completion_date < now() - <retention>`. A second `DELETE` covers modules not listed, with the reverse `NOT LIKE`. This ties the purge to the table layout, and is described here, not built.
+Reasoned from these numbers, not measured beyond them: the cost grows with the kept rows, about 5 to 22 ms per thousand, and every row is held in memory during a run. Up to some hundred thousand kept rows, an hourly purge stays well under a second or a few seconds. Beyond that, replace the predicate call with one SQL `DELETE` per module: `DELETE FROM event_publication WHERE status = 'COMPLETED' AND listener_id LIKE '<module package>.%' AND completion_date < now() - <retention>`. A second `DELETE` covers modules not listed, with the reverse `NOT LIKE`. This ties the purge to the table layout, and is described here, not built. It also behaves differently from the purge in two ways. The `NOT LIKE` delete for modules not listed would also delete the rows of listeners with a custom id, which the purge keeps. And a parent module's `LIKE` prefix would match its nested modules' rows too, so they would get the parent's retention.
 
 ### 5. Own main-code lines per variant
 
@@ -139,15 +143,14 @@ Counted with `wc -l` over `src/main`. Not counted: the test stand-ins (`OrderPla
 | `completion-mode=update`, nothing else | no: every slice keeps for ever, abandoned rows too | 1 (yml) |
 | `completion-mode=update` + `deletePublicationsOlderThan` in a job | no: one age for all | not built; about 25 |
 | `completion-mode=archive` | no: every slice archives for ever | 1 (yml) + 17 (archive migration) |
-| **`update` + `CompletedPublicationsPurge`** | **yes** | **83**: `CompletedPublicationsPurge.java` 71; `application.yml` 8 (the mode, plus `events`, `retention`, `purge`, `cron`, `slices`, one line per kept slice (here 1), and the `abandoned` comment); `@EnableScheduling` and its import in `RetentionApplication` 2; `build.gradle.kts` 2 (`spring-modulith-events-core`, `spring-modulith-runtime`) |
+| **`update` + `EventPublicationsPurge`** | **yes** | **85**: `EventPublicationsPurge.java` 73; `application.yml` 8 (the mode, plus `events`, `retention`, `purge`, `cron`, `slices`, one line per kept slice (here 1), and the `abandoned` comment); `@EnableScheduling` and its import in `RetentionApplication` 2; `build.gradle.kts` 2 (`spring-modulith-events-core`, `spring-modulith-runtime`) |
 | custom `EventPublicationRepository` | yes | not built; more than the purge (see 1) |
 
 ## What is not proven
 
 - **Large tables.** The limit in "Scale of the purge" is reasoned from 10,000 rows, and the SQL variant is not built.
-- **Two instances.** Both run the purge; deleting the same ids twice is harmless (reasoned, not tested).
+- **Two instances.** Every instance runs the purge, and each run loads all completed rows, so the cost grows with the number of instances. Deleting the same ids twice is harmless. During a rolling deploy that changes a retention, the instances run with different settings, and the shortest retention wins. All reasoned, not tested.
 - **Event classes outside the slice.** The purge matches the listener's module, not the event's, so a slice's retention follows its listeners wherever the event comes from. The test event lives in `ordering`, outside both slices, so this holds for these tests; other layouts are not tried.
-- **A listener outside every module** is kept like one with a custom id (read in `ApplicationModules.getModuleByType`; only the custom id is tested).
 - **A row whose event class is gone** is never purged (read, not tested).
 
 ## Recommendation
@@ -158,8 +161,8 @@ See the overall result at the top. The blueprint text follows.
 
 Rule 4 in `RULES.md`, which says review checks `completion-mode=update`, becomes:
 
-> 4. The event publication registry runs with `spring.modulith.events.completion-mode=update`, for the whole application; the mode cannot be set per slice, and `archive` is not allowed (the purge cannot reach the archive table). Listener ids keep their default (no `id` on `@ApplicationModuleListener`), so each publication can be traced to its slice. Completed publications are removed by the one scheduled purge in `app`: it keeps each slice's completed publications for the retention set in `app`'s `application.yml` under `events.retention.slices.<module name>` (one line per slice that keeps), removes the rest at the next run, and keeps abandoned publications until `events.retention.abandoned`, if set. Review checks the mode, the retention lines, and that a structure test passes which fails when any slice package depends on `CompletedEventPublications`, `AbandonedEventPublications` or `EventPublicationRepository`. Events carry ids, not personal data.
+> 4. The event publication registry runs with `spring.modulith.events.completion-mode=update`, for the whole application; the mode cannot be set per slice, and `archive` is not allowed (the purge refuses to start with it). Completed publications are removed by the one scheduled purge in `app`: it keeps each slice's completed publications for the retention set in `app`'s `application.yml` under `events.retention.slices.<module name>` (one line per module that keeps; a nested module is its own key and does not inherit its parent's), removes the rest at the next run, refuses to start on a key that names no module, and keeps abandoned publications until `events.retention.abandoned`, if set. Review checks the mode and the retention lines, and that `EventPublicationRetentionRulesTest` in `app` passes. That test fails when any slice package depends on `CompletedEventPublications`, `AbandonedEventPublications` or `EventPublicationRepository`, and when any `@ApplicationModuleListener` sets a non-empty `id`, so each publication can be traced to its slice. Events carry ids, not personal data.
 
 The blueprint's `README.md`, which still says `delete`, becomes, in its plan:
 
-> Completed event publications are kept, with `completion-mode=update`, and purged per slice: a scheduled job in `app` calls `CompletedEventPublications.deletePublications(...)` and keeps a slice's completed publications for that slice's `events.retention.slices` time, 0 unless the slice sets one; it refuses to start on a name that is no module, and keeps rows it cannot trace to a module. Abandoned publications are kept until `events.retention.abandoned`, if set. Failed publications are never purged (spike s11-keep-or-delete-per-slice).
+> Completed event publications are kept, with `completion-mode=update`, and purged per slice: a scheduled job in `app` calls `CompletedEventPublications.deletePublications(...)` and keeps a slice's completed publications for that slice's `events.retention.slices` time, 0 unless the slice sets one; it refuses to start on a name that is no module, and keeps rows it cannot trace to a module. Abandoned publications are kept until `events.retention.abandoned`, if set, and archive mode is refused. Failed publications are never purged (spike s11-keep-or-delete-per-slice).
