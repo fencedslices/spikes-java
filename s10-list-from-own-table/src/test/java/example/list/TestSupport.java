@@ -9,19 +9,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 final class TestSupport {
 
+    /** The board copier's listener id: the same text as NoteCopier.ID, which is not visible outside its package. */
     static final String COPIER = "board.note-copier";
 
     private TestSupport() {
     }
 
-    /** Status and attempts of the board copier's publication for the note's event with this version; empty if none. */
+    /** Status, attempts and date of the board copier's publication for the note's event with this version; empty if none. */
     static Map<String, Object> publication(JdbcTemplate jdbc, UUID noteId, long version) {
         return publication(jdbc, COPIER, noteId, version);
     }
 
     static Map<String, Object> publication(JdbcTemplate jdbc, String listenerId, UUID noteId, long version) {
         var rows = jdbc.queryForList("""
-                SELECT status, completion_attempts FROM event_publication
+                SELECT status, completion_attempts, publication_date FROM event_publication
                 WHERE listener_id = ? AND serialized_event LIKE ? AND serialized_event ~ ?""",
                 listenerId, "%" + noteId + "%", "\"version\":" + version + "[,}]");
         return rows.isEmpty() ? Map.of() : rows.getFirst();

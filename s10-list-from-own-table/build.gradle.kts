@@ -1,5 +1,6 @@
 plugins {
     java
+    alias(libs.plugins.spring.boot)
 }
 
 java {
@@ -27,8 +28,4 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     testLogging { events("passed", "skipped", "failed") }
-}
-
-tasks.withType<JavaCompile>().configureEach {
-    options.compilerArgs.add("-parameters") // the copy's upsert query binds parameters by name
 }

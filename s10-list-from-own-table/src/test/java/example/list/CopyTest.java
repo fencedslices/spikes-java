@@ -8,6 +8,8 @@ import static org.awaitility.Awaitility.await;
 import example.list.board.Board;
 import example.list.board.NoteCopy;
 import example.list.notes.Notes;
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -48,10 +50,13 @@ class CopyTest {
     @Autowired
     TransactionTemplate transactions;
 
+    @Autowired
+    Clock clock;
+
     /** The context is shared with other test classes: their copies finish first. */
     @BeforeEach
     void copiesOfEarlierTestsAreDone() {
-        var now = Instant.now();
+        var now = clock.instant();
         await().atMost(Duration.ofSeconds(10)).until(() -> board.caughtUpTo(now));
     }
 
@@ -59,11 +64,13 @@ class CopyTest {
     void rightAfterTheWriteTheOwnListHasItAndTheCopyMayNot() throws Exception {
         try (var hold = lockCopies(dataSource.getConnection())) {
             var note = notes.add("held back");
-            var written = Instant.now();
+            var written = clock.instant();
 
             assertThat(notes.list()).contains(note);
             await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(2)).until(() -> !board.has(note.id(), 0));
             assertThat(board.caughtUpTo(written)).isFalse();
+            var published = ((Timestamp) publication(jdbc, note.id(), 0).get("publication_date")).toInstant();
+            assertThat(board.caughtUpTo(published)).isFalse();
             hold.commit();
             await().atMost(Duration.ofSeconds(5)).until(() -> board.caughtUpTo(written));
             assertThat(board.has(note.id(), 0)).isTrue();
@@ -103,7 +110,7 @@ class CopyTest {
         Instant ownCreatedAt;
         try {
             var own = notes.add("own");
-            var ownWritten = Instant.now();
+            var ownWritten = clock.instant();
             ownCreatedAt = own.createdAt();
             await().atMost(Duration.ofSeconds(5)).until(() -> board.has(own.id(), 0));
 
@@ -120,7 +127,7 @@ class CopyTest {
     @Test
     void anotherListenersFailedPublicationDoesNotHoldTheBoardBack() {
         var note = notes.add(FailingListener.MARKER);
-        var written = Instant.now();
+        var written = clock.instant();
         await().atMost(Duration.ofSeconds(5)).until(() -> board.has(note.id(), 0)
                 && "FAILED".equals(publication(jdbc, FailingListener.ID, note.id(), 0).get("status")));
 
@@ -149,10 +156,10 @@ class CopyTest {
     void theLastKeyCopiedDoesNotMeanTheEarlierOnesAreAndThePublicationTableTellsWhen() {
         jdbc.execute("ALTER TABLE note_copy ADD CONSTRAINT fails_held CHECK (text <> 'held')");
         try {
-            var beforeFirst = Instant.now();
+            var beforeFirst = clock.instant();
             var first = notes.add("held");
             var later = IntStream.range(0, 4).mapToObj(i -> notes.add("later " + i)).toList();
-            var afterLast = Instant.now();
+            var afterLast = clock.instant();
             await().atMost(Duration.ofSeconds(5)).until(() -> "FAILED".equals(publication(jdbc, first.id(), 0).get("status"))
                     && later.stream().allMatch(note -> board.has(note.id(), 0)));
 
@@ -167,6 +174,7 @@ class CopyTest {
             assertThat(board.has(first.id(), 0)).isTrue();
         } finally {
             jdbc.execute("ALTER TABLE note_copy DROP CONSTRAINT IF EXISTS fails_held");
+            failed.resubmit(ResubmissionOptions.defaults());
         }
     }
 }

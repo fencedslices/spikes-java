@@ -29,8 +29,8 @@ public class Board {
 
     /**
      * True when no event published at or before this time still waits for the board's copy. Meant for the caller's own
-     * writes, already committed, with a time taken after the last of them returned: a note another request saved
-     * earlier but has not committed yet has no publication and is not waited for.
+     * writes, already committed, with a time taken from the application's Clock after the last of them returned: a note
+     * another request saved earlier but has not committed yet has no publication and is not waited for.
      */
     public boolean caughtUpTo(Instant time) {
         return publications.findIncompletePublications().stream()
