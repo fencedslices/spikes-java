@@ -1,6 +1,7 @@
 package example.list;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static example.list.TestSupport.publication;
 import static org.awaitility.Awaitility.await;
 
 import example.list.board.Board;
@@ -8,7 +9,6 @@ import example.list.board.NoteCopy;
 import example.list.notes.Notes;
 import java.sql.DriverManager;
 import java.time.Duration;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -106,13 +106,6 @@ class RedeliveryTest {
                         "spring.datasource.username=" + database.getUsername(),
                         "spring.datasource.password=" + database.getPassword())
                 .run();
-    }
-
-    /** The publication of the note's event with this version. */
-    private static Map<String, Object> publication(JdbcTemplate jdbc, UUID noteId, long version) {
-        var rows = jdbc.queryForList("SELECT status, completion_attempts FROM event_publication WHERE serialized_event LIKE ? AND serialized_event LIKE ?",
-                "%" + noteId + "%", "%\"version\":" + version + "%");
-        return rows.isEmpty() ? Map.of() : rows.getFirst();
     }
 
     /** Copy writes that wait for the table lock: each is one listener call in progress. */

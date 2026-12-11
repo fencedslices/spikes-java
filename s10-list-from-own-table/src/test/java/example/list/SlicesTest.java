@@ -6,7 +6,7 @@ import org.springframework.modulith.core.ApplicationModules;
 class SlicesTest {
 
     @Test
-    void theBoardUsesOnlyTheNotesSlicesEvent() {
+    void theSlicesHaveNoCyclesAndNoAccessToEachOthersInternals() {
         ApplicationModules.of(ListApplication.class).verify();
     }
 }

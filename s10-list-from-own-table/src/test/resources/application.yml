@@ -7,6 +7,3 @@ spring:
       jdbc:
         schema-initialization:
           enabled: false # the table comes from the Flyway migration
-resubmission:
-  job:
-    enabled: false # the tests resend themselves, at the moment they choose

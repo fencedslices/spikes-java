@@ -27,9 +27,13 @@ public class Board {
         return copies.existsById(id);
     }
 
-    /** True when no note saved at or before this time still waits for its copy. */
+    /**
+     * True when no committed note saved at or before this time still waits for its copy. Meant for the caller's own
+     * writes, already committed: a note another request saved earlier but has not committed yet is not waited for.
+     */
     public boolean caughtUpTo(Instant savedAt) {
         return publications.findIncompletePublications().stream()
+                .filter(publication -> publication.getTargetIdentifier().getValue().equals(NoteCopier.ID))
                 .noneMatch(publication -> publication.getEvent() instanceof NoteSaved saved && !saved.savedAt().isAfter(savedAt));
     }
 }

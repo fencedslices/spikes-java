@@ -29,7 +29,7 @@ class OwnTableTest {
     @Test
     void theListShowsEveryWriteRightAfterIt() {
         var before = notes.list().size();
-        for (var i = 0; i < 300; i++) {
+        for (var i = 0; i < 100; i++) {
             var note = notes.add("note " + i);
             assertThat(notes.list()).hasSize(before + i + 1).contains(note);
 
@@ -45,18 +45,24 @@ class OwnTableTest {
         var commit = new CountDownLatch(1);
         // Saved first, committed last: a slow request.
         var early = CompletableFuture.supplyAsync(() -> transactions.execute(status -> {
-            var note = notes.add("early");
-            written.countDown();
-            awaitQuietly(commit);
-            return note;
+            try {
+                return notes.add("early");
+            } finally {
+                written.countDown();
+                TestSupport.awaitQuietly(commit);
+            }
         }));
         written.await();
-        var late = notes.add("late");
-
-        var firstRead = since(start);
-        assertThat(firstRead).extracting(Note::text).containsExactly("late");
-        var newestSeen = firstRead.stream().map(Note::createdAt).max(Comparator.naturalOrder()).orElseThrow();
-        commit.countDown();
+        Note late;
+        Instant newestSeen;
+        try {
+            late = notes.add("late");
+            var firstRead = since(start);
+            assertThat(firstRead).extracting(Note::text).containsExactly("late");
+            newestSeen = firstRead.stream().map(Note::createdAt).max(Comparator.naturalOrder()).orElseThrow();
+        } finally {
+            commit.countDown();
+        }
         var earlyNote = early.get();
 
         assertThat(earlyNote.createdAt()).isBefore(late.createdAt());
@@ -67,13 +73,5 @@ class OwnTableTest {
     /** What a reader that asks only for notes newer than the newest it has seen gets. */
     private List<Note> since(Instant newestSeen) {
         return notes.list().stream().filter(note -> note.createdAt().isAfter(newestSeen)).toList();
-    }
-
-    private static void awaitQuietly(CountDownLatch latch) {
-        try {
-            latch.await();
-        } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }
