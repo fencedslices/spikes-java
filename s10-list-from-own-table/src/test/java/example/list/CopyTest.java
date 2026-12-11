@@ -1,13 +1,13 @@
 package example.list;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static example.list.TestSupport.lockCopies;
 import static example.list.TestSupport.publication;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import example.list.board.Board;
 import example.list.board.NoteCopy;
 import example.list.notes.Notes;
-import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -15,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -47,28 +48,42 @@ class CopyTest {
     @Autowired
     TransactionTemplate transactions;
 
+    /** The context is shared with other test classes: their copies finish first. */
+    @BeforeEach
+    void copiesOfEarlierTestsAreDone() {
+        var now = Instant.now();
+        await().atMost(Duration.ofSeconds(10)).until(() -> board.caughtUpTo(now));
+    }
+
     @Test
     void rightAfterTheWriteTheOwnListHasItAndTheCopyMayNot() throws Exception {
-        try (var hold = holdCopies()) {
+        try (var hold = lockCopies(dataSource.getConnection())) {
             var note = notes.add("held back");
+            var written = Instant.now();
 
             assertThat(notes.list()).contains(note);
-            await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(2)).until(() -> !board.has(note.id()));
-            assertThat(board.caughtUpTo(note.savedAt())).isFalse();
+            await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(2)).until(() -> !board.has(note.id(), 0));
+            assertThat(board.caughtUpTo(written)).isFalse();
             hold.commit();
-            await().atMost(Duration.ofSeconds(5)).until(() -> board.caughtUpTo(note.savedAt()));
-            assertThat(board.has(note.id())).isTrue();
+            await().atMost(Duration.ofSeconds(5)).until(() -> board.caughtUpTo(written));
+            assertThat(board.has(note.id(), 0)).isTrue();
         }
     }
 
     @Test
-    void anEditOfANoteWhoseCopyExistsReplacesTheCopy() {
+    void aScreenThatWaitsForAnEditAsksForTheKeyAndTheVersion() throws Exception {
         var note = notes.add("before the edit");
-        await().atMost(Duration.ofSeconds(5)).until(() -> board.has(note.id()));
+        await().atMost(Duration.ofSeconds(5)).until(() -> board.has(note.id(), 0));
 
-        var edited = notes.edit(note.id(), "after the edit");
-        assertThat(edited.version()).isEqualTo(1);
-        await().atMost(Duration.ofSeconds(5)).until(() -> board.list().contains(new NoteCopy(note.id(), "after the edit", note.createdAt(), 1)));
+        try (var hold = lockCopies(dataSource.getConnection())) {
+            var edited = notes.edit(note.id(), "after the edit");
+            assertThat(edited.version()).isEqualTo(1);
+            await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(2))
+                    .until(() -> board.has(note.id(), 0) && !board.has(note.id(), 1));
+            hold.commit();
+        }
+        await().atMost(Duration.ofSeconds(5)).until(() -> board.has(note.id(), 1));
+        assertThat(board.list()).contains(new NoteCopy(note.id(), "after the edit", note.createdAt(), 1));
     }
 
     @Test
@@ -85,33 +100,44 @@ class CopyTest {
             }
         }));
         written.await();
-        Instant ownSavedAt;
+        Instant ownCreatedAt;
         try {
             var own = notes.add("own");
-            ownSavedAt = own.savedAt();
-            await().atMost(Duration.ofSeconds(5)).until(() -> board.has(own.id()));
+            var ownWritten = Instant.now();
+            ownCreatedAt = own.createdAt();
+            await().atMost(Duration.ofSeconds(5)).until(() -> board.has(own.id(), 0));
 
-            assertThat(board.caughtUpTo(own.savedAt())).isTrue();
+            assertThat(board.caughtUpTo(ownWritten)).isTrue();
             assertThat(board.list()).extracting(NoteCopy::text).doesNotContain("still open");
         } finally {
             commit.countDown();
         }
         var held = other.get();
-        assertThat(held.savedAt()).isBefore(ownSavedAt);
-        await().atMost(Duration.ofSeconds(5)).until(() -> board.has(held.id()));
+        assertThat(held.createdAt()).isBefore(ownCreatedAt);
+        await().atMost(Duration.ofSeconds(5)).until(() -> board.has(held.id(), 0));
     }
 
     @Test
-    void aScreenThatAsksForItsKeyUntilItIsThereSeesEveryWrite() throws Exception {
+    void anotherListenersFailedPublicationDoesNotHoldTheBoardBack() {
+        var note = notes.add(FailingListener.MARKER);
+        var written = Instant.now();
+        await().atMost(Duration.ofSeconds(5)).until(() -> board.has(note.id(), 0)
+                && "FAILED".equals(publication(jdbc, FailingListener.ID, note.id(), 0).get("status")));
+
+        assertThat(board.caughtUpTo(written)).isTrue();
+    }
+
+    @Test
+    void aScreenThatAsksForItsKeyUntilItIsThereSeesEveryWrite() {
         var lagsMicros = new ArrayList<Long>();
         var missingRightAfter = 0;
         for (var i = 0; i < 200; i++) {
             var note = notes.add("one at a time " + i);
             var written = System.nanoTime();
-            if (!board.has(note.id())) {
+            if (!board.has(note.id(), 0)) {
                 missingRightAfter++;
             }
-            await().atMost(Duration.ofSeconds(5)).pollInterval(Duration.ofMillis(1)).until(() -> board.has(note.id()));
+            await().atMost(Duration.ofSeconds(5)).pollInterval(Duration.ofMillis(1)).until(() -> board.has(note.id(), 0));
             lagsMicros.add((System.nanoTime() - written) / 1000);
         }
         lagsMicros.sort(null);
@@ -122,28 +148,25 @@ class CopyTest {
     @Test
     void theLastKeyCopiedDoesNotMeanTheEarlierOnesAreAndThePublicationTableTellsWhen() {
         jdbc.execute("ALTER TABLE note_copy ADD CONSTRAINT fails_held CHECK (text <> 'held')");
-        var first = notes.add("held");
-        var later = IntStream.range(0, 4).mapToObj(i -> notes.add("later " + i)).toList();
-        var last = later.getLast();
-        await().atMost(Duration.ofSeconds(5)).until(() -> "FAILED".equals(publication(jdbc, first.id(), 0).get("status"))
-                && later.stream().allMatch(note -> board.has(note.id())));
+        try {
+            var beforeFirst = Instant.now();
+            var first = notes.add("held");
+            var later = IntStream.range(0, 4).mapToObj(i -> notes.add("later " + i)).toList();
+            var afterLast = Instant.now();
+            await().atMost(Duration.ofSeconds(5)).until(() -> "FAILED".equals(publication(jdbc, first.id(), 0).get("status"))
+                    && later.stream().allMatch(note -> board.has(note.id(), 0)));
 
-        assertThat(board.has(last.id())).isTrue();
-        assertThat(board.has(first.id())).isFalse();
-        assertThat(board.caughtUpTo(last.savedAt())).isFalse();
-        assertThat(board.caughtUpTo(first.savedAt().minusNanos(1000))).isTrue();
+            assertThat(board.has(later.getLast().id(), 0)).isTrue();
+            assertThat(board.has(first.id(), 0)).isFalse();
+            assertThat(board.caughtUpTo(afterLast)).isFalse();
+            assertThat(board.caughtUpTo(beforeFirst)).isTrue();
 
-        jdbc.execute("ALTER TABLE note_copy DROP CONSTRAINT fails_held");
-        failed.resubmit(ResubmissionOptions.defaults());
-        await().atMost(Duration.ofSeconds(5)).until(() -> board.caughtUpTo(last.savedAt()));
-        assertThat(board.has(first.id())).isTrue();
-    }
-
-    /** A transaction that blocks every insert into the copy table until it ends; reads go on. */
-    private Connection holdCopies() throws Exception {
-        var connection = dataSource.getConnection();
-        connection.setAutoCommit(false);
-        connection.createStatement().execute("LOCK TABLE note_copy IN SHARE ROW EXCLUSIVE MODE");
-        return connection;
+            jdbc.execute("ALTER TABLE note_copy DROP CONSTRAINT fails_held");
+            failed.resubmit(ResubmissionOptions.defaults());
+            await().atMost(Duration.ofSeconds(5)).until(() -> board.caughtUpTo(afterLast));
+            assertThat(board.has(first.id(), 0)).isTrue();
+        } finally {
+            jdbc.execute("ALTER TABLE note_copy DROP CONSTRAINT IF EXISTS fails_held");
+        }
     }
 }

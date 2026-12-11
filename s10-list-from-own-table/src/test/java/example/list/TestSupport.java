@@ -1,5 +1,7 @@
 package example.list;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -7,15 +9,29 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 final class TestSupport {
 
+    static final String COPIER = "board.note-copier";
+
     private TestSupport() {
     }
 
-    /** Status and attempts of the publication of the note's event with this version; empty if there is none. */
+    /** Status and attempts of the board copier's publication for the note's event with this version; empty if none. */
     static Map<String, Object> publication(JdbcTemplate jdbc, UUID noteId, long version) {
-        var rows = jdbc.queryForList(
-                "SELECT status, completion_attempts FROM event_publication WHERE serialized_event LIKE ? AND serialized_event LIKE ?",
-                "%" + noteId + "%", "%\"version\":" + version + "%");
+        return publication(jdbc, COPIER, noteId, version);
+    }
+
+    static Map<String, Object> publication(JdbcTemplate jdbc, String listenerId, UUID noteId, long version) {
+        var rows = jdbc.queryForList("""
+                SELECT status, completion_attempts FROM event_publication
+                WHERE listener_id = ? AND serialized_event LIKE ? AND serialized_event ~ ?""",
+                listenerId, "%" + noteId + "%", "\"version\":" + version + "[,}]");
         return rows.isEmpty() ? Map.of() : rows.getFirst();
+    }
+
+    /** Starts a transaction on the connection that blocks every write to the copy table until it ends; reads go on. */
+    static Connection lockCopies(Connection connection) throws SQLException {
+        connection.setAutoCommit(false);
+        connection.createStatement().execute("LOCK TABLE note_copy IN SHARE ROW EXCLUSIVE MODE");
+        return connection;
     }
 
     static void awaitQuietly(CountDownLatch latch) {

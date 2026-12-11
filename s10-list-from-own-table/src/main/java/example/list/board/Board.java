@@ -1,6 +1,5 @@
 package example.list.board;
 
-import example.list.notes.NoteSaved;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -23,17 +22,19 @@ public class Board {
         return copies.findAllByOrderByCreatedAt();
     }
 
-    public boolean has(UUID id) {
-        return copies.existsById(id);
+    /** True when the copy has this note at this version or a newer one. A screen that waits for its write asks this. */
+    public boolean has(UUID id, long version) {
+        return copies.existsByIdAndVersionGreaterThanEqual(id, version);
     }
 
     /**
-     * True when no committed note saved at or before this time still waits for its copy. Meant for the caller's own
-     * writes, already committed: a note another request saved earlier but has not committed yet is not waited for.
+     * True when no event published at or before this time still waits for the board's copy. Meant for the caller's own
+     * writes, already committed, with a time taken after the last of them returned: a note another request saved
+     * earlier but has not committed yet has no publication and is not waited for.
      */
-    public boolean caughtUpTo(Instant savedAt) {
+    public boolean caughtUpTo(Instant time) {
         return publications.findIncompletePublications().stream()
                 .filter(publication -> publication.getTargetIdentifier().getValue().equals(NoteCopier.ID))
-                .noneMatch(publication -> publication.getEvent() instanceof NoteSaved saved && !saved.savedAt().isAfter(savedAt));
+                .noneMatch(publication -> !publication.getPublicationDate().isAfter(time));
     }
 }

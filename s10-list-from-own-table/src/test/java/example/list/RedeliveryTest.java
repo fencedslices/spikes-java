@@ -73,8 +73,7 @@ class RedeliveryTest {
             var jdbc = second.getBean(JdbcTemplate.class);
             var failed = second.getBean(FailedEventPublications.class);
             jdbc.execute("ALTER TABLE note_copy DROP CONSTRAINT fails_held");
-            hold.setAutoCommit(false);
-            hold.createStatement().execute("LOCK TABLE note_copy IN SHARE ROW EXCLUSIVE MODE");
+            TestSupport.lockCopies(hold);
 
             // One resend reads the failed publication, then waits before it claims it, as in s9-event-resubmission.
             var read = new CountDownLatch(1);

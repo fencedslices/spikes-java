@@ -20,8 +20,7 @@ public class Notes {
 
     @Transactional
     public Note add(String text) {
-        var now = Note.now();
-        return saved(notes.save(new Note(null, text, now, now, null)));
+        return saved(notes.save(new Note(null, text, Note.now(), null)));
     }
 
     @Transactional
@@ -35,7 +34,7 @@ public class Notes {
     }
 
     private Note saved(Note note) {
-        events.publishEvent(new NoteSaved(note.id(), note.text(), note.createdAt(), note.savedAt(), note.version()));
+        events.publishEvent(new NoteSaved(note.id(), note.text(), note.createdAt(), note.version()));
         return note;
     }
 }

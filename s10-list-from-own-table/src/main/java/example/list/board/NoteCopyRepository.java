@@ -11,6 +11,8 @@ interface NoteCopyRepository extends ListCrudRepository<NoteCopy, UUID> {
 
     List<NoteCopy> findAllByOrderByCreatedAt();
 
+    boolean existsByIdAndVersionGreaterThanEqual(UUID id, long version);
+
     /** Writes the copy by key. A delivery of the same or an older version changes nothing. */
     @Modifying
     @Query("""
