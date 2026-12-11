@@ -43,8 +43,8 @@ class RedeliveryTest {
         try (var app = start()) {
             var jdbc = app.getBean(JdbcTemplate.class);
             var notes = app.getBean(Notes.class);
-            jdbc.execute("ALTER TABLE note_copy ADD CONSTRAINT fails_held CHECK (text <> 'held')");
-            var original = notes.add("held");
+            jdbc.execute("ALTER TABLE note_copy ADD CONSTRAINT fails_held CHECK (text <> 'old')");
+            var original = notes.add("old");
             await().atMost(Duration.ofSeconds(5)).until(() -> "FAILED".equals(publication(jdbc, original.id(), 0).get("status")));
             var edited = notes.edit(original.id(), "edited");
             await().atMost(Duration.ofSeconds(5)).until(() -> "COMPLETED".equals(publication(jdbc, original.id(), 1).get("status")));
@@ -63,8 +63,8 @@ class RedeliveryTest {
         UUID id;
         try (var first = start()) {
             var jdbc = first.getBean(JdbcTemplate.class);
-            jdbc.execute("ALTER TABLE note_copy ADD CONSTRAINT fails_held CHECK (text <> 'held')");
-            id = first.getBean(Notes.class).add("held").id();
+            jdbc.execute("ALTER TABLE note_copy ADD CONSTRAINT fails_held CHECK (text <> 'restart')");
+            id = first.getBean(Notes.class).add("restart").id();
             await().atMost(Duration.ofSeconds(5)).until(() -> "FAILED".equals(publication(jdbc, id, 0).get("status")));
         }
 
@@ -96,7 +96,7 @@ class RedeliveryTest {
                     && "COMPLETED".equals(publication(jdbc, id, 0).get("status")));
             System.out.println("sent twice after a restart: " + publication(jdbc, id, 0));
             assertThat(second.getBean(Board.class).list()).filteredOn(copy -> copy.id().equals(id))
-                    .extracting(NoteCopy::text).containsExactly("held");
+                    .extracting(NoteCopy::text).containsExactly("restart");
         }
     }
 
