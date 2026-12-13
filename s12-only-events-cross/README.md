@@ -74,7 +74,7 @@ UsesCheckout.java:3: error: package example.shop.checkout does not exist
 import example.shop.checkout.Checkout;
 ```
 
-The package does not exist for payment at all, because payment's compile class path holds only `checkout-api`, which has only `example.shop.checkout.events`. TestKit's Gradle home is kept in `s12-only-events-cross/.gradle/testkit`, so a `clean` does not download every dependency again. A fresh run, as in CI, takes about two minutes longer (**manual try**, 2026-12-13: the test took 141 s with an empty TestKit home and 28 s with a filled one; timings are not asserted).
+The package does not exist for payment at all, because payment's compile class path holds only `checkout-api`, which has only `example.shop.checkout.events`. TestKit's Gradle home is kept in `s12-only-events-cross/.gradle/testkit`, so a `clean` does not download every dependency again (**manual try**, 2026-12-13, timings are not asserted: locally the test took 141 s with an empty TestKit home and 28 s with a filled one; in CI, with an empty one, about 32 s).
 
 The fence and `verify()` guard different things. The fence stops payment's own main code at compile time, but only as long as no one adds `project(":checkout")` to payment's build. `verify()` also covers the main code of `app` and of any module whose build reaches more than it should. It skips test classes unless a test imports them, as points 2 and 3 do. It narrows the API module to the named interface as well, in case `checkout-api` ever holds more than events.
 
@@ -115,7 +115,7 @@ Use both guards. They are the framework's own and cost very little:
 3. One structure test calls `ApplicationModules.of(...).verify()`.
 4. HTTP calls and SQL between slices are a review item. Code review checks every new HTTP client use and every table name in SQL. The `allowedDependencies` line of each `package-info.java` is reviewed too, since leaving it out turns the check off.
 
-The TestKit proof of the Gradle fence belongs in this spike, not in the blueprint. It costs about two minutes on a fresh machine, and the fence is a plain Gradle dependency that a reviewer sees in the build script.
+The TestKit proof of the Gradle fence belongs in this spike, not in the blueprint. It starts a second Gradle build and downloads its dependencies again, and the fence is a plain Gradle dependency that a reviewer sees in the build script.
 
 ### Text for the blueprint's RULES.md, rule 2
 
