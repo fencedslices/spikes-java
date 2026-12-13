@@ -29,7 +29,7 @@ As spike S4 showed, Modulith groups by package, not by jar: `checkout-api.jar` a
 | Java toolchain | 25 | The repository's JDK |
 | Spring Boot | 4.2.0 | Latest release on Maven Central on 2026-12-13 |
 | Spring Modulith | 2.2.0 (BOM) | Latest release on Maven Central on 2026-12-13 |
-| ArchUnit | the version Spring Modulith 2.2.0 brings | Used through Modulith only, for its `ImportOption` |
+| ArchUnit | 1.5.1 | The version Spring Modulith 2.2.0 brings; used only for its `ImportOption` |
 
 ## Results
 
@@ -63,7 +63,7 @@ CI test: `OnlyEventsCrossTest.usingATypeFromCheckoutsBasePackageFailsVerify`. Th
 - Module 'payment' depends on module 'checkout' via example.shop.payment.UsesCheckoutType -> example.shop.checkout.Order. Allowed targets: checkout :: events.
 ```
 
-The base package is a module's unnamed interface, so without `allowedDependencies` both fixtures would be allowed. With `"checkout :: events"` it is not allowed: the reference documentation says `"order :: *"` means all named interfaces *without* the base package (reading: https://docs.spring.io/spring-modulith/reference/fundamentals.html). The annotation on each consuming slice therefore carries the rule. A slice that leaves it out is checked only for cycles and internal packages.
+The base package is a module's unnamed interface, so without `allowedDependencies` both fixtures would be allowed (reading; not tried here). With `"checkout :: events"` it is not allowed: the reference documentation says `"order :: *"` means all named interfaces *without* the base package (reading: https://docs.spring.io/spring-modulith/reference/fundamentals.html). The annotation on each consuming slice therefore carries the rule. A slice that leaves it out is checked only for cycles and internal packages.
 
 ### 4. Gradle refuses an import of checkout's classes in payment: works
 
@@ -74,9 +74,9 @@ UsesCheckout.java:3: error: package example.shop.checkout does not exist
 import example.shop.checkout.Checkout;
 ```
 
-The package does not exist for payment at all, because payment's compile class path holds only `checkout-api`, which has only `example.shop.checkout.events`. TestKit's Gradle home is kept in `s12-only-events-cross/.gradle/testkit`, so a `clean` does not download every dependency again. A fresh run, as in CI, takes about two minutes longer.
+The package does not exist for payment at all, because payment's compile class path holds only `checkout-api`, which has only `example.shop.checkout.events`. TestKit's Gradle home is kept in `s12-only-events-cross/.gradle/testkit`, so a `clean` does not download every dependency again. A fresh run, as in CI, takes about two minutes longer (**manual try**, 2026-12-13: the test took 141 s with an empty TestKit home and 28 s with a filled one; timings are not asserted).
 
-The fence and `verify()` guard different things. The fence stops payment's own main code at compile time, but only as long as no one adds `project(":checkout")` to payment's build. `verify()` also covers code in `app`, in tests, and in any module whose build reaches more than it should. It narrows the API module to the named interface as well, in case `checkout-api` ever holds more than events.
+The fence and `verify()` guard different things. The fence stops payment's own main code at compile time, but only as long as no one adds `project(":checkout")` to payment's build. `verify()` also covers the main code of `app` and of any module whose build reaches more than it should. It skips test classes unless a test imports them, as points 2 and 3 do. It narrows the API module to the named interface as well, in case `checkout-api` ever holds more than events.
 
 ### 5. What `verify()` cannot see: review only
 
