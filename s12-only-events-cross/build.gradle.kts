@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.spring.boot) apply false
 }
 
-// Kept minimal on purpose: the Gradle layout is another spike.
+// Kept minimal on purpose.
 subprojects {
     apply(plugin = "java-library")
 

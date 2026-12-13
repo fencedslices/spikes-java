@@ -4,36 +4,43 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
-import org.gradle.testkit.runner.GradleRunner;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Runs Gradle with TestKit on a copy of this build (made by the copyFenceFixture task): payment
- * compiles with checkout's events, and fails to compile once it imports a class from checkout's
- * implementation module.
- */
+/** Payment's compile class path holds checkout's API module, not checkout's implementation module. */
 class PaymentCompileFenceTest {
 
-    private final Path fixture = Path.of(System.getProperty("fence.fixture"));
+    private final String classpath = Objects.requireNonNull(System.getProperty("payment.compile.classpath"),
+            "payment.compile.classpath is set by payment's build");
+
+    @TempDir
+    Path dir;
 
     @Test
-    void paymentCannotImportCheckoutsImplementation() throws Exception {
-        var gradle = GradleRunner.create().withProjectDir(fixture.toFile())
-                .withTestKitDir(Path.of(System.getProperty("fence.testkit")).toFile()).withArguments(":payment:compileJava");
-        assertThat(gradle.build().getOutput()).contains("BUILD SUCCESSFUL");
+    void checkoutsEventCompilesButCheckoutsBeanDoesNot() throws Exception {
+        assertThat(compile("UsesEvent", "import example.shop.checkout.events.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
+                .isEmpty();
+        assertThat(compile("UsesCheckout", "import example.shop.checkout.Checkout; class UsesCheckout { Checkout checkout; }"))
+                .contains("package example.shop.checkout does not exist");
+    }
 
-        Files.writeString(fixture.resolve("payment/src/main/java/example/shop/payment/UsesCheckout.java"), """
-                package example.shop.payment;
-
-                import example.shop.checkout.Checkout;
-
-                class UsesCheckout {
-                    Checkout checkout;
-                }
-                """);
-        var output = gradle.buildAndFail().getOutput();
-        System.out.println(output);
-        assertThat(output).contains("UsesCheckout.java:3: error: package example.shop.checkout does not exist", "import example.shop.checkout.Checkout;");
+    /** Compiles one class with the JDK's compiler against payment's compile class path; returns the errors. */
+    private List<String> compile(String name, String source) throws Exception {
+        var file = Files.writeString(dir.resolve(name + ".java"), source);
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        var diagnostics = new DiagnosticCollector<JavaFileObject>();
+        try (var files = compiler.getStandardFileManager(diagnostics, null, null)) {
+            compiler.getTask(null, files, diagnostics, List.of("-classpath", classpath, "-d", dir.toString()),
+                    null, files.getJavaFileObjects(file)).call();
+        }
+        return diagnostics.getDiagnostics().stream().map(d -> d.getMessage(Locale.ENGLISH)).toList();
     }
 }
