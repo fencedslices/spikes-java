@@ -1,9 +1,11 @@
 [versions]
 spring-boot = "4.2.0"
 spring-modulith = "2.2.0"
+jmolecules = "2.0.1"
 
 [libraries]
 spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
+jmolecules-events = { module = "org.jmolecules:jmolecules-events", version.ref = "jmolecules" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

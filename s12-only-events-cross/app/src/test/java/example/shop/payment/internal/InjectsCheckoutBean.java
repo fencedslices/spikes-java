@@ -1,9 +1,9 @@
-package example.shop.payment;
+package example.shop.payment.internal;
 
-import example.shop.checkout.Checkout;
+import example.shop.checkout.internal.Checkout;
 import org.springframework.stereotype.Component;
 
-/** Test-only class in payment's package that injects a bean from checkout's base package. */
+/** Test-only class in payment that injects a bean from checkout's internal package. */
 @Component
 class InjectsCheckoutBean {
 
