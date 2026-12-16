@@ -1,3 +1,4 @@
 dependencies {
-    api("org.springframework.modulith:spring-modulith-api") // @NamedInterface
+    api(libs.jmolecules.events) // DomainEvent
+    api(libs.jmolecules.ddd) // ValueObject
 }

@@ -26,10 +26,10 @@ class PaymentCompileFenceTest {
 
     @Test
     void checkoutsEventCompilesButCheckoutsBeanDoesNot() throws Exception {
-        assertThat(compile("UsesEvent", "import example.shop.checkout.events.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
+        assertThat(compile("UsesEvent", "import example.shop.checkout.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
                 .isEmpty();
-        assertThat(compile("UsesCheckout", "import example.shop.checkout.Checkout; class UsesCheckout { Checkout checkout; }"))
-                .contains("package example.shop.checkout does not exist");
+        assertThat(compile("UsesCheckout", "import example.shop.checkout.internal.Checkout; class UsesCheckout { Checkout checkout; }"))
+                .contains("package example.shop.checkout.internal does not exist");
     }
 
     /** Compiles one class with the JDK's compiler against payment's compile class path; returns the errors. */

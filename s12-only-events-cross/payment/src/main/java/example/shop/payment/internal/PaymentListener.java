@@ -1,6 +1,6 @@
-package example.shop.payment;
+package example.shop.payment.internal;
 
-import example.shop.checkout.events.OrderPlaced;
+import example.shop.checkout.OrderPlaced;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
