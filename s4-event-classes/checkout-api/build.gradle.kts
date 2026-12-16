@@ -12,14 +12,20 @@ jsonSchema2Pojo {
     useJakartaValidation = true
     // The default for "format": "date-time" is java.util.Date.
     dateTimeType = "java.time.Instant"
-    // Fluent withX(...) methods; the class stays mutable either way.
-    generateBuilders = true
+    // No setters: one constructor takes all values. Jackson finds it through @ConstructorProperties.
+    includeSetters = false
+    includeConstructors = true
+    includeAllPropertiesConstructor = true
+    setIncludeConstructorPropertiesAnnotation(true)
 }
 
 // AsyncApiDocumentTest reads contract/events.yaml; rerun it when the contract changes.
 tasks.test { inputs.dir("contract") }
 
 dependencies {
+    // The schemas name these marker interfaces in "javaInterfaces".
+    api(libs.jmolecules.events)
+    api(libs.jmolecules.ddd)
     // Jackson 3 keeps its annotations in com.fasterxml.jackson.annotation.
     api("com.fasterxml.jackson.core:jackson-annotations")
     api("jakarta.validation:jakarta.validation-api")

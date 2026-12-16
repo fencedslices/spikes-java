@@ -3,6 +3,7 @@
   "title": "OrderPlaced",
   "description": "A customer placed an order. Published by checkout.",
   "type": "object",
+  "javaInterfaces": ["org.jmolecules.event.types.DomainEvent"],
   "additionalProperties": false,
   "required": ["orderId", "customerId", "totalCents", "currency"],
   "properties": {

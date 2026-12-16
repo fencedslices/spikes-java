@@ -39,6 +39,7 @@ The `event_publication` table is created by a **Flyway migration** (`app/src/mai
 | Jackson | 3.1.8 (annotations 2.21) | The version Spring Boot 4.2.0 manages |
 | networknt json-schema-validator | 3.0.9 | Latest release (2026-11-03); built on Jackson 3, so it shares Boot's Jackson; used only in a test for sub-question 6 |
 | `org.webjars.npm:asyncapi__specs` | 6.11.1 | The official AsyncAPI JSON Schemas (npm `@asyncapi/specs`) as a Maven jar; latest on Maven Central; used only in a test for sub-question 6 |
+| jMolecules (`jmolecules-events`, `jmolecules-ddd`) | 2.0.1 | The marker interfaces `DomainEvent` and `ValueObject`, which Spring Modulith 2.2.0 knows; neither the Boot nor the Modulith BOM manages it |
 
 ## Results
 
@@ -48,7 +49,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 11 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1). Nothing is `@Disabled`.
+All 20 tests pass (`ImmutableEventsTest` 7, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `NoEmptyEventTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-17). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -71,9 +72,8 @@ Configuration cache entry reused.
 The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extension; the annotation style is a string, `setAnnotationStyle("jackson3")`. The generated `OrderPlaced`:
 
 - uses only `com.fasterxml.jackson.annotation.*` (`@JsonInclude(NON_NULL)`, `@JsonPropertyOrder`, `@JsonProperty`, `@JsonPropertyDescription`); Jackson 3 still reads that package, so nothing from `tools.jackson` is needed in `checkout-api`;
-- is **mutable**: a no-argument constructor, getters and setters, no records, no final fields;
+- has **no setters**: private fields, getters, and one constructor that takes all values (see 7); no records, and the fields are not `final`;
 - has `equals`, `hashCode` and `toString` over all fields (on by default);
-- with `generateBuilders = true`, has fluent `withOrderId(...)`-style methods that set the field and return `this`; this is not a separate immutable builder;
 - with `includeJsr303Annotations = true` and `useJakartaValidation = true`, carries `@NotNull` on required fields, `@Pattern` for `pattern` and `@DecimalMin` for `minimum`;
 - maps `format: uuid` to `java.util.UUID`, `integer` to `Integer`, and `format: date-time` to **`java.util.Date` by default**; `dateTimeType = "java.time.Instant"` fixes that;
 - has no `additionalProperties` map, because the schema says `"additionalProperties": false`. Without that line the class would gain an `@JsonAnySetter` map that silently accepts unknown fields.
@@ -116,7 +116,7 @@ One thing learned (**manual try**, 2026-12-05; the setup it describes is no long
 
 The Scenario API was not used. It works for a listener-only module test of `payment`, which publishes `OrderPlaced` itself (spike S7 does this). This test needs both slices in one application, so it uses Awaitility on a full `@SpringBootTest`.
 
-**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
+**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. A publisher or listener that changed it after publishing would race with the other side. The generated class has no setters, so only the content of a list can still be changed (see 7). Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
 
 **Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the test asserts the `FAILED` status; the listener's error, `ERROR: relation "payment_received" does not exist`, is a **manual try**, 2026-12-07, read in the test log, because the test does not capture the log). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
 
@@ -159,6 +159,18 @@ The document passes. A copy with `action` removed from the operation and a typo 
 
 Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and a channel's message at `#/components/messages/Missing`; both documents still pass. The same payload node with a structural error (`$ref: 5`) fails, so the node is checked, only not followed, and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
+### 7. Immutable event classes: works with generator settings, except for lists
+
+jsonschema2pojo cannot generate records. These settings in `checkout-api/build.gradle.kts` make classes without setters instead: `includeSetters = false`, `includeConstructors = true`, `includeAllPropertiesConstructor = true` and `setIncludeConstructorPropertiesAnnotation(true)`. Jackson finds the constructor through `@ConstructorProperties`. `contract/schemas/order-cancelled.json` adds a nested object, an enum and a list.
+
+- **No way to change a value** (`ImmutableEventsTest.fieldsArePrivateAndMethodsTakeNoValues`): every field is private, and no method except `equals` takes a parameter. The fields are not `final`; the generator has no setting for it (reading, `GenerationConfig` in `jsonschema2pojo-core` 1.3.3 with `javap`).
+- **Jackson reads an event back** (`ImmutableEventsTest.jacksonReadsAnEventBackThroughItsConstructor`, and `RestartRepublishTest` from the registry's table).
+- **A list is the exception** (`ImmutableEventsTest.aListIsOnlyAsImmutableAsTheOneGivenToTheConstructor`): the getter returns the list itself. A publisher that passes `List.of(...)` or `List.copyOf(...)` is safe. An event read back from JSON holds a list that can be changed.
+- **A public constructor without parameters stays.** The generator always adds it, and has no setting to leave it out or make it private (reading, as above). It makes an event without values. `NoEmptyEventTest` keeps it unused: one ArchUnit rule fails the build when a class calls it on a `DomainEvent` or a `ValueObject`, and a class that breaks the rule on purpose shows it.
+- **The constructor takes values by position**, so two values of the same type can be swapped by mistake. No check here finds that.
+
+**Markers** (`ImmutableEventsTest.theSchemasMarkEventsAndTheirHelperTypes`): the schema keyword `javaInterfaces` puts jMolecules' `DomainEvent` on an event and `ValueObject` on a nested object. Each nested object, also one inside a list, becomes a top-level class in the event's package, and an enum becomes a nested type of the event.
+
 ## Summary
 
-The owner's choice works end to end on these versions. The costs are: the generated classes are mutable (with fluent setters, `equals` and `hashCode`); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
+The owner's choice works end to end on these versions. The generated classes have no setters. The costs are: a list inside an event can still be changed, and an unused public constructor without parameters stays (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.

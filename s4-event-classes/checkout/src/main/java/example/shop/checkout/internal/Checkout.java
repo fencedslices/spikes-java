@@ -21,12 +21,7 @@ public class Checkout {
     @Transactional
     /** Returns the order id, not the event: the event object is shared with the listeners and must not be changed. */
     public UUID placeOrder(String customerId, int totalCents, String currency) {
-        var event = new OrderPlaced()
-                .withOrderId(UUID.randomUUID())
-                .withCustomerId(customerId)
-                .withTotalCents(totalCents)
-                .withCurrency(currency)
-                .withPlacedAt(Instant.now());
+        var event = new OrderPlaced(UUID.randomUUID(), customerId, totalCents, currency, Instant.now());
         events.publishEvent(event);
         return event.getOrderId();
     }
