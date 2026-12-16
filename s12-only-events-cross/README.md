@@ -20,7 +20,7 @@ Blueprint issue: only events cross between slices, 2026-12-13, in the blueprint 
 1. A slice's base package holds only its events and their helper types; everything else lives below it.
 2. Slices exchange only events.
 
-With these rules, Modulith's default `verify()` lets payment use checkout's event and rejects any other type of checkout, bean or not, although payment declares nothing. One ArchUnit rule, run by Modulith with `verify()`, fails the build when a top-level class in a slice's base package is neither an event nor a value object, as jMolecules marks them. Nothing is declared per slice: no `package-info.java`, no `allowedDependencies`, no `@NamedInterface`. The fence refuses the same use at compile time. HTTP and SQL between slices are not visible to either (point 7).
+With these rules, Modulith's default `verify()` lets payment use checkout's event and rejects any other type of checkout, bean or not, although payment declares nothing. One ArchUnit rule, run by Modulith with `verify()`, fails the build when a top-level class in a slice's base package carries neither jMolecules' event marker nor its value-object marker. The rule checks the marker only: whether a class marked `ValueObject` really belongs to an event is a review item. Nothing is declared per slice: no `package-info.java`, no `allowedDependencies`, no `@NamedInterface`. The fence refuses the same use at compile time. HTTP and SQL between slices are not visible to either (point 7).
 
 ## Layout
 
@@ -110,7 +110,7 @@ Each part of the rule is needed (**manual try**, 2026-12-16, each change undone 
 - without `areTopLevelClasses()`, this test fails on `example.shop.checkout.OrderCancelled$Reason`;
 - without `doNotHaveSimpleName("package-info")`, it fails on `example.shop.checkout.package-info`: ArchUnit imports a `package-info` as a class.
 
-Nested types travel with their event. Top-level helper types must stay in the base package too: moved to a sub-package, they would no longer be exposed, and Modulith would reject a consumer that uses the event's fields. jsonschema2pojo writes the class of a nested schema object as a top-level class into the event's package, and an inline enum as a nested type (reading, not tried here; see "Not proven").
+Nested types travel with their event. Top-level helper types must stay in the base package too: moved to a sub-package, they would no longer be exposed, and Modulith would reject a consumer that uses the event's fields (reading). jsonschema2pojo writes the class of a nested schema object as a top-level class into the event's package, and an inline enum as a nested type (reading, not tried here; see "Not proven").
 
 ### 5. A class in a slice's base package that is neither an event nor a value object fails: works
 
@@ -122,7 +122,7 @@ CI test: `OnlyEventsCrossTest.aClassInASlicesBasePackageThatIsNotAnEventFails`, 
 
 Without the rule, `NotAnEvent` would be exposed to every other slice, since Modulith exposes the base package. The rule is plain ArchUnit, given to Modulith's `verify` (reading, `spring-modulith-core` 2.2.0 with `javap`: `ApplicationModules.verify(VerificationOptions)`, `VerificationOptions.defaults().andAdditionalVerifications(ArchRule...)`; the extra rules are evaluated against the same classes as `verify()`).
 
-`resideInAnyPackage` with package names without `..` matches those packages only, not their sub-packages (CI test 1: `Checkout`, `Order` and `PaymentListener` sit in `.internal` without a marker, and the check passes). A non-event class in a sub-package such as `checkout.events` is therefore not checked by the rule; it is not exposed either (**manual try**, 2026-12-16, by a reviewer: an unused non-event in `checkout.events` passed the rule, and Modulith rejected payment using it). The base packages come from Modulith, so a new slice is covered without a change to the test.
+`resideInAnyPackage` with package names without `..` matches those packages only, not their sub-packages (CI test 1: `Checkout`, `Order` and `PaymentListener` sit in `.internal` without a marker, and the check passes). A non-event class in a sub-package such as `checkout.events` is therefore not checked by the rule; it is not exposed either (**manual try**, 2026-12-16: an unused non-event in `checkout.events` passed the rule, and Modulith rejected payment using it). The base packages come from Modulith, so a new slice is covered without a change to the test.
 
 How to tell an event or helper type, weighed:
 
@@ -142,7 +142,7 @@ jMolecules is what Spring Modulith already knows: `spring-modulith-events-api` a
 
 `ValueObject` fits a helper type of an event: it is data without identity, owned by the event. jMolecules' marker says nothing about mutability, so jsonschema2pojo's mutable classes can carry it.
 
-Mutation check (**manual try**, 2026-12-16, with the first version of the rule, which accepted only the annotation): removing `@DomainEvent` from `OrderPlaced` failed all structure tests; restored afterwards.
+Mutation check (**manual try**, 2026-12-16): removing `implements DomainEvent` from `OrderPlaced` failed 5 of the 6 structure tests (all except `slicesWithoutEventsPass`); restored afterwards.
 
 ### 6. Slices without events pass the rule: works
 
@@ -180,7 +180,7 @@ Counted with `wc -l` on 2026-12-16, including imports and blank lines.
 | Fence: `implementation(project(":checkout-api"))` instead of `project(":checkout")` in the consumer's build | 1 |
 | Fence proof: the test task setting in `payment/build.gradle.kts`, plus `PaymentCompileFenceTest` | 6 + 46 = 52 |
 
-The whole spike is 340 lines without this README (309 on 2026-12-13).
+The whole spike is 340 lines without this README, counting every file under this folder except READMEs (309 on 2026-12-13).
 
 ## Also tried, 2026-12-13: declared dependencies
 
@@ -201,7 +201,7 @@ The whole spike is 340 lines without this README (309 on 2026-12-13).
 Use the package layout, the one rule and the fence. All are the framework's own and cost very little:
 
 1. Each slice's events live in its base package, in its API module, and implement jMolecules' `DomainEvent`; their top-level helper types stay next to them and implement `ValueObject`. A generator writes them there. Everything else lives below the base package. Other slices depend on the API module only, never on the implementation module.
-2. One structure test runs `verify()` plus the one rule, so any other use of another slice's code, and any other class in a base package, fails the build.
+2. One structure test runs `verify()` plus the one rule, so any other use of another slice's code, and any class in a base package without a marker, fails the build. Review checks that a `ValueObject` really is an event's helper type.
 3. HTTP calls and SQL between slices are a review item (point 8).
 
 ### Text for the blueprint's RULES.md
@@ -211,7 +211,7 @@ Use the package layout, the one rule and the fence. All are the framework's own 
 > **2. Slices exchange only events.** A slice never calls another slice's code or reads its tables. It keeps its own copy of the data it needs, filled from the other slice's events.
 >
 > How they are checked:
-> - The structure test runs Spring Modulith's `verify()`, which exposes only a slice's base package, plus one ArchUnit rule: every top-level class directly in a slice's base package implements jMolecules' `DomainEvent` (an event) or `ValueObject` (a helper type of an event); the `@DomainEvent` annotation is accepted too. Any other use of another slice's types or beans, and any other class in a base package, fails the build.
+> - The structure test runs Spring Modulith's `verify()`, which exposes only a slice's base package, plus one ArchUnit rule: every top-level class directly in a slice's base package implements jMolecules' `DomainEvent` (an event) or `ValueObject` (a helper type of an event); the `@DomainEvent` annotation is accepted too. Any other use of another slice's types or beans, and any class in a base package without a marker, fails the build. Review checks that a class marked `ValueObject` really is an event's helper type.
 > - A slice's events live in its API module. Another slice's build depends only on that API module, so the compiler rejects the rest of the slice.
 > - HTTP calls to another slice and SQL on another slice's tables are not visible to these checks. Code review checks them.
 
