@@ -2,8 +2,7 @@ package example.shop.checkout;
 
 import java.util.UUID;
 
-import org.jmolecules.event.annotation.DomainEvent;
+import org.jmolecules.event.types.DomainEvent;
 
-@DomainEvent
-public record OrderPlaced(UUID orderId, String customerId, int totalCents) {
+public record OrderPlaced(UUID orderId, String customerId, int totalCents) implements DomainEvent {
 }

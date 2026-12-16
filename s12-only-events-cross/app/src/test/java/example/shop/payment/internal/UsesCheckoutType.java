@@ -6,6 +6,6 @@ import example.shop.checkout.internal.Order;
 class UsesCheckoutType {
 
     int amountOf(Order order) {
-        return order.totalCents();
+        return 0;
     }
 }
