@@ -12,6 +12,7 @@ import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import example.shop.checkout.CancelledBy;
 import example.shop.checkout.OrderPlaced;
 import org.jmolecules.ddd.types.ValueObject;
 import org.jmolecules.event.types.DomainEvent;
@@ -42,8 +43,8 @@ class NoEmptyEventTest {
     }
 
     static class RefersToTheEmptyConstructor {
-        Supplier<OrderPlaced> make() {
-            return OrderPlaced::new;
+        Supplier<CancelledBy> make() {
+            return CancelledBy::new;
         }
     }
 
@@ -58,6 +59,6 @@ class NoEmptyEventTest {
     void aClassThatUsesTheEmptyConstructorFails(Class<?> type) {
         var classes = new ClassFileImporter().importClasses(type);
         assertThatExceptionOfType(AssertionError.class).isThrownBy(() -> NO_EMPTY_EVENT.check(classes))
-                .withMessageContaining("constructor <example.shop.checkout.OrderPlaced.<init>()>");
+                .withMessageMatching("(?s).*constructor <example\\.shop\\.checkout\\.(OrderPlaced|CancelledBy)\\.<init>\\(\\)>.*");
     }
 }
