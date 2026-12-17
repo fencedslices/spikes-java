@@ -1,4 +1,4 @@
-package example.shop.checkout;
+package example.shop.events.checkout;
 
 import java.util.UUID;
 

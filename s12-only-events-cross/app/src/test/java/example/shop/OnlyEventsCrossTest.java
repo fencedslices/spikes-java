@@ -1,6 +1,7 @@
 package example.shop;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -8,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import java.util.stream.Stream;
 
 import com.tngtech.archunit.core.importer.ImportOption;
-import example.shop.checkout.OrderPlaced;
 import org.jmolecules.ddd.types.ValueObject;
 import org.jmolecules.event.types.DomainEvent;
 import org.junit.jupiter.api.Test;
@@ -17,23 +17,20 @@ import org.springframework.modulith.core.VerificationOptions;
 import org.springframework.modulith.core.Violations;
 
 /**
- * A slice exposes only its base package, and its base package holds only events and their helper types. The
- * test-only classes under example.shop.payment.internal and example.shop.checkout are left out unless a test
- * imports them on purpose.
+ * Each slice's events live in example.shop.events.<slice>, and everything in example.shop.<slice> is private. The
+ * test-only classes under example/shop/ are left out unless a test imports them on purpose.
  */
 class OnlyEventsCrossTest {
 
     private static final ImportOption MAIN_ONLY = new ImportOption.DoNotIncludeTests();
 
     @Test
-    void slicesExchangeOnlyEvents() {
+    void slicesThatListenToEachOtherPass() {
         var modules = ApplicationModules.of(ShopApplication.class);
-        var checkout = modules.getModuleByName("checkout").orElseThrow();
-        var payment = modules.getModuleByName("payment").orElseThrow();
-        assertThat(payment.getDirectDependencies(modules).contains(checkout)).isTrue();
-        assertThat(checkout.isExposed(OrderPlaced.class)).isTrue();
-        assertThat(checkout.getPublishedEvents()).extracting(event -> event.getType().getName())
-                .containsExactly(OrderPlaced.class.getName());
+        var events = modules.getModuleByName("events").orElseThrow();
+        assertThat(modules.getModuleByName("checkout").orElseThrow().getDirectDependencies(modules).contains(events)).isTrue();
+        assertThat(modules.getModuleByName("payment").orElseThrow().getDirectDependencies(modules).contains(events)).isTrue();
+        assertThat(publishedEvents(modules)).containsExactlyInAnyOrder("OrderPlaced", "PaymentFailed");
 
         verifyStructure(modules);
     }
@@ -64,28 +61,40 @@ class OnlyEventsCrossTest {
     }
 
     @Test
-    void aClassInASlicesBasePackageThatIsNotAnEventFails() {
-        assertStructureViolations("checkout/NotAnEvent.class",
-                "- Class <example.shop.checkout.NotAnEvent> does not implement org.jmolecules.ddd.types.ValueObject in (NotAnEvent.java:0)"
-                        + " and Class <example.shop.checkout.NotAnEvent> does not implement org.jmolecules.event.types.DomainEvent in (NotAnEvent.java:0)"
-                        + " and Class <example.shop.checkout.NotAnEvent> is not annotated with @DomainEvent in (NotAnEvent.java:0)");
+    void aClassAmongTheEventsThatIsNotAnEventFails() {
+        assertStructureViolations("events/checkout/NotAnEvent.class",
+                "- Class <example.shop.events.checkout.NotAnEvent> does not implement org.jmolecules.ddd.types.ValueObject in (NotAnEvent.java:0)"
+                        + " and Class <example.shop.events.checkout.NotAnEvent> does not implement org.jmolecules.event.types.DomainEvent in (NotAnEvent.java:0)"
+                        + " and Class <example.shop.events.checkout.NotAnEvent> is not annotated with @DomainEvent in (NotAnEvent.java:0)");
     }
 
     @Test
-    void anAnnotatedEventWithANestedTypeAValueObjectAndAPackageInfoPasses() {
-        var modules = withTestClasses("checkout/OrderCancelled", "checkout/CancelledBy.class", "checkout/package-info.class");
-        assertThat(modules.getModuleByName("checkout").orElseThrow().getPublishedEvents())
-                .extracting(event -> event.getType().getSimpleName())
-                .containsExactlyInAnyOrder("OrderPlaced", "OrderCancelled");
+    void aClassInASlicesBasePackageFails() {
+        assertStructureViolations("checkout/InBasePackage.class",
+                "- Class <example.shop.checkout.InBasePackage> does reside in a package 'example.shop.*' in (InBasePackage.java:0)");
+    }
+
+    @Test
+    void anAnnotatedEventWithANestedTypeAValueObjectAndPackageInfosPass() {
+        var modules = withTestClasses("events/checkout/OrderCancelled", "events/checkout/CancelledBy.class",
+                "events/checkout/package-info.class", "checkout/package-info.class");
+        assertThat(publishedEvents(modules)).containsExactlyInAnyOrder("OrderPlaced", "OrderCancelled", "PaymentFailed");
 
         assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
     }
 
     @Test
-    void slicesWithoutEventsPass() {
-        var modules = ApplicationModules.of(ShopApplication.class,
-                location -> MAIN_ONLY.includes(location) && !location.contains("/example/shop/checkout/OrderPlaced"));
-        assertThat(modules.getModuleByName("checkout").orElseThrow().getPublishedEvents()).isEmpty();
+    void aSliceWithoutEventsPasses() {
+        var modules = withoutClasses("events/checkout/");
+        assertThat(publishedEvents(modules)).containsExactly("PaymentFailed");
+
+        assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void anApplicationWithoutEventsPasses() {
+        var modules = withoutClasses("events/checkout/", "events/payment/");
+        assertThat(publishedEvents(modules)).isEmpty();
 
         assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
     }
@@ -97,20 +106,33 @@ class OnlyEventsCrossTest {
                 .satisfies(violations -> assertThat(violations.getMessage().lines()).containsExactlyInAnyOrder(lines));
     }
 
-    /** Modulith's verify() plus one rule: top-level classes directly in a slice's base package are events or value objects. */
+    /** Modulith's verify() plus two rules: only events and value objects among the events, and no class in a slice's base package. */
     private static void verifyStructure(ApplicationModules modules) {
-        var basePackages = modules.stream().map(module -> module.getBasePackage().getName()).toArray(String[]::new);
-        var onlyEventsInBasePackages = classes().that().resideInAnyPackage(basePackages)
+        var onlyEventsAmongTheEvents = classes().that().resideInAPackage("example.shop.events..")
                 .and().areTopLevelClasses().and().doNotHaveSimpleName("package-info")
                 .should().implement(DomainEvent.class).orShould().implement(ValueObject.class)
                 .orShould().beAnnotatedWith(org.jmolecules.event.annotation.DomainEvent.class)
                 .allowEmptyShould(true);
-        modules.verify(VerificationOptions.defaults().andAdditionalVerifications(onlyEventsInBasePackages));
+        var nothingInBasePackages = noClasses().that().doNotHaveSimpleName("package-info")
+                .should().resideInAPackage("example.shop.*");
+        modules.verify(VerificationOptions.defaults()
+                .andAdditionalVerifications(onlyEventsAmongTheEvents, nothingInBasePackages));
+    }
+
+    private static Stream<String> publishedEvents(ApplicationModules modules) {
+        return modules.stream().flatMap(module -> module.getPublishedEvents().stream())
+                .map(event -> event.getType().getSimpleName());
     }
 
     /** The application's main classes plus the test-only classes under example/shop/ whose path starts with one of the given ones. */
     private static ApplicationModules withTestClasses(String... paths) {
         return ApplicationModules.of(ShopApplication.class, location -> MAIN_ONLY.includes(location)
                 || Stream.of(paths).anyMatch(path -> location.contains("/example/shop/" + path)));
+    }
+
+    /** The application's main classes without those under example/shop/ whose path starts with one of the given ones. */
+    private static ApplicationModules withoutClasses(String... paths) {
+        return ApplicationModules.of(ShopApplication.class, location -> MAIN_ONLY.includes(location)
+                && Stream.of(paths).noneMatch(path -> location.contains("/example/shop/" + path)));
     }
 }
