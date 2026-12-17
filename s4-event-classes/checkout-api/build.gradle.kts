@@ -19,6 +19,19 @@ jsonSchema2Pojo {
     setIncludeConstructorPropertiesAnnotation(true)
 }
 
+// The generated constructor keeps the list it is given. It must copy it, so that nobody can change it later.
+tasks.generateJsonSchema2Pojo {
+    doLast {
+        outputs.files.asFileTree.forEach { file ->
+            val source = file.readText()
+            val lists = Regex("private List<.+> (\\w+) =").findAll(source).map { it.groupValues[1] }
+            file.writeText(lists.fold(source) { text, list ->
+                text.replace("this.$list = $list;", "this.$list = ($list == null) ? List.of() : List.copyOf($list);")
+            })
+        }
+    }
+}
+
 // AsyncApiDocumentTest reads contract/events.yaml; rerun it when the contract changes.
 tasks.test { inputs.dir("contract") }
 

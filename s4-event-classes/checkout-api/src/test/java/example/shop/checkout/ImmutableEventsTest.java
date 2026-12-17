@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,11 +16,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The generated classes offer no way to change them, except through the content of a list. */
+/** The generated classes offer no way to change them. */
 class ImmutableEventsTest {
 
     private final OrderCancelled cancelled = new OrderCancelled(UUID.randomUUID(), OrderCancelled.Reason.CUSTOMER,
             new CancelledBy("customer-17"), List.of(new Line("sku-1")));
+    private final JsonMapper mapper = JsonMapper.builder().build();
 
     @ParameterizedTest
     @ValueSource(classes = {OrderPlaced.class, OrderCancelled.class, CancelledBy.class, Line.class})
@@ -40,12 +42,26 @@ class ImmutableEventsTest {
 
     @Test
     void jacksonReadsAnEventBackWithoutSetters() {
-        var mapper = JsonMapper.builder().build();
         assertThat(mapper.readValue(mapper.writeValueAsString(cancelled), OrderCancelled.class)).isEqualTo(cancelled);
     }
 
     @Test
-    void aListIsTheOneGivenToTheConstructor() {
-        assertThatExceptionOfType(UnsupportedOperationException.class).isThrownBy(() -> cancelled.getLines().clear());
+    void anEventKeepsItsOwnCopyOfAList() {
+        var lines = new ArrayList<>(List.of(new Line("sku-1")));
+        var event = new OrderCancelled(UUID.randomUUID(), OrderCancelled.Reason.CUSTOMER, new CancelledBy("customer-17"), lines);
+        lines.clear();
+
+        assertThat(event.getLines()).containsExactly(new Line("sku-1"));
+    }
+
+    @Test
+    void nobodyCanChangeAListOfAnEvent() {
+        var readBack = mapper.readValue(mapper.writeValueAsString(cancelled), OrderCancelled.class);
+        var storedBeforeItHadAny = mapper.readValue("{}", OrderCancelled.class);
+
+        assertThat(storedBeforeItHadAny.getLines()).isEmpty();
+        assertThat(List.of(cancelled, readBack, storedBeforeItHadAny)).allSatisfy(event ->
+                assertThatExceptionOfType(UnsupportedOperationException.class)
+                        .isThrownBy(() -> event.getLines().add(new Line("sku-2"))));
     }
 }
