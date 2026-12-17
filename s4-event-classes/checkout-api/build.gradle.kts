@@ -12,11 +12,10 @@ jsonSchema2Pojo {
     useJakartaValidation = true
     // The default for "format": "date-time" is java.util.Date.
     dateTimeType = "java.time.Instant"
-    // No setters: one constructor takes all values. Jackson finds it through @ConstructorProperties.
+    // No setters: one constructor takes all values.
     includeSetters = false
     includeConstructors = true
     includeAllPropertiesConstructor = true
-    setIncludeConstructorPropertiesAnnotation(true)
 }
 
 // AsyncApiDocumentTest reads contract/events.yaml; rerun it when the contract changes.

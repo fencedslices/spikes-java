@@ -1,10 +1,10 @@
 # s4: Event classes generated from a contract, as Spring Modulith events across a compile fence
 
-Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test, the compile-fence test and the same-object test.
+Run on 2026-12-05. Re-run on 2026-12-07, adding the restart test, the compile-fence test and the same-object test. Re-run on 2026-12-17, with event classes that have no setters.
 
 ## Question
 
-Do event classes generated from a contract work as Spring Modulith events across a compile fence, as the owner decided: an AsyncAPI 3.0 document that references one JSON Schema file per payload, classes generated with jsonschema2pojo, and an API module per slice that consumers depend on?
+Do event classes generated from a contract work as Spring Modulith events across a compile fence, as the owner decided: an AsyncAPI 3.0 document that references one JSON Schema file per payload, classes generated with jsonschema2pojo, and an API module per slice that consumers depend on? Can the generated classes be such that nobody can change an event after publishing?
 
 ## Research it comes from
 
@@ -18,7 +18,7 @@ Blueprint research notes dated 2026-12-05, in the blueprint repository (private 
 
 | Subproject | Holds | Depends on |
 |---|---|---|
-| `checkout-api` | `contract/events.yaml` (AsyncAPI 3.0.0), `contract/schemas/order-placed.json`; generates `example.shop.checkout.OrderPlaced` into `build/generated-sources/js2p` | Jackson annotations, Jakarta Validation API |
+| `checkout-api` | `contract/events.yaml` (AsyncAPI 3.0.0), `contract/schemas/order-placed.json` and `order-cancelled.json`; generates `OrderPlaced`, `OrderCancelled`, `CancelledBy` and `Line` in `example.shop.checkout` into `build/generated-sources/js2p` | Jackson annotations, Jakarta Validation API, jMolecules events and ddd |
 | `checkout` | `example.shop.checkout.internal.Checkout`: publishes `OrderPlaced` with `ApplicationEventPublisher` inside `@Transactional`, and returns the order id | `checkout-api`, `spring-context`, `spring-tx` |
 | `payment` | `example.shop.payment.PaymentListener`: `@ApplicationModuleListener`, inserts one row into `payment_received` | `checkout-api` only (its compile classpath has no `checkout`) |
 | `app` | `example.shop.ShopApplication`, `application.properties`, the `event_publication` migration, the end-to-end tests | all |
@@ -49,7 +49,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 20 tests pass (`ImmutableEventsTest` 7, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `NoEmptyEventTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-17). Nothing is `@Disabled`.
+All 22 tests pass (`ImmutableEventsTest` 8, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `NoEmptyEventTest` 3, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-17). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -161,16 +161,16 @@ Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDo
 
 ### 7. Immutable event classes: works with generator settings, except for lists
 
-jsonschema2pojo cannot generate records. These settings in `checkout-api/build.gradle.kts` make classes without setters instead: `includeSetters = false`, `includeConstructors = true`, `includeAllPropertiesConstructor = true` and `setIncludeConstructorPropertiesAnnotation(true)`. Jackson finds the constructor through `@ConstructorProperties`. `contract/schemas/order-cancelled.json` adds a nested object, an enum and a list.
+jsonschema2pojo cannot generate records. These settings in `checkout-api/build.gradle.kts` make classes without setters instead: `includeSetters = false`, `includeConstructors = true` and `includeAllPropertiesConstructor = true`. `contract/schemas/order-cancelled.json` adds a nested object, an enum and a list.
 
-- **No way to change a value** (`ImmutableEventsTest.fieldsArePrivateAndMethodsTakeNoValues`): every field is private, and no method except `equals` takes a parameter. The fields are not `final`; the generator has no setting for it (reading, `GenerationConfig` in `jsonschema2pojo-core` 1.3.3 with `javap`).
-- **Jackson reads an event back** (`ImmutableEventsTest.jacksonReadsAnEventBackThroughItsConstructor`, and `RestartRepublishTest` from the registry's table).
+- **No way to change a value** (`ImmutableEventsTest.fieldsArePrivateAndMethodsTakeNoValues`): every field is private, and no method except `equals` takes a parameter. The fields are not `final`; the generator has no setting for it, short of an own rule factory (reading, `GenerationConfig` in `jsonschema2pojo-core` 1.3.3 with `javap`).
+- **Jackson reads an event back** (`ImmutableEventsTest.jacksonReadsAnEventBackWithoutSetters`, and `RestartRepublishTest` for `OrderPlaced` from the registry's table). It uses the empty constructor and fills the private fields, which carry `@JsonProperty`. A list that is missing from the JSON is empty, not `null` (`ImmutableEventsTest.aListMissingFromTheJsonIsEmpty`), so an event stored before its list existed can still be read.
 - **A list is the exception** (`ImmutableEventsTest.aListIsOnlyAsImmutableAsTheOneGivenToTheConstructor`): the getter returns the list itself. A publisher that passes `List.of(...)` or `List.copyOf(...)` is safe. An event read back from JSON holds a list that can be changed.
-- **A public constructor without parameters stays.** The generator always adds it, and has no setting to leave it out or make it private (reading, as above). It makes an event without values. `NoEmptyEventTest` keeps it unused: one ArchUnit rule fails the build when a class calls it on a `DomainEvent` or a `ValueObject`, and a class that breaks the rule on purpose shows it.
+- **A public constructor without parameters stays.** The generator always adds it, and has no setting to leave it out or make it private (reading, as above). Jackson uses it. It makes an event without values. `NoEmptyEventTest` keeps it out of the application's code: one ArchUnit rule fails the build when a class calls or refers to it (`new OrderPlaced()`, `OrderPlaced::new`) on a `DomainEvent` or a `ValueObject`. Two classes that break the rule on purpose show it.
 - **The constructor takes values by position**, so two values of the same type can be swapped by mistake. No check here finds that.
 
 **Markers** (`ImmutableEventsTest.theSchemasMarkEventsAndTheirHelperTypes`): the schema keyword `javaInterfaces` puts jMolecules' `DomainEvent` on an event and `ValueObject` on a nested object. Each nested object, also one inside a list, becomes a top-level class in the event's package, and an enum becomes a nested type of the event.
 
 ## Summary
 
-The owner's choice works end to end on these versions. The generated classes have no setters. The costs are: a list inside an event can still be changed, and an unused public constructor without parameters stays (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
+The owner's choice works end to end on these versions. The generated classes have no setters. The costs are: a list inside an event can still be changed, and a public constructor without parameters stays, for Jackson only (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.

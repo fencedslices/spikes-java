@@ -4,6 +4,11 @@ import static com.tngtech.archunit.base.DescribedPredicate.describe;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import java.util.function.Supplier;
+
+import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
+import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
@@ -11,6 +16,8 @@ import example.shop.checkout.OrderPlaced;
 import org.jmolecules.ddd.types.ValueObject;
 import org.jmolecules.event.types.DomainEvent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The generator always adds a public constructor without parameters, which makes an event without values.
@@ -18,15 +25,25 @@ import org.junit.jupiter.api.Test;
  */
 class NoEmptyEventTest {
 
-    private static final ArchRule NO_EMPTY_EVENT = noClasses().should().callConstructorWhere(
-            describe("it makes an event or value object without values", call -> call.getTarget().getRawParameterTypes().isEmpty()
-                    && (call.getTargetOwner().isAssignableTo(DomainEvent.class)
-                            || call.getTargetOwner().isAssignableTo(ValueObject.class))));
+    private static final ArchRule NO_EMPTY_EVENT = noClasses().should().accessTargetWhere(
+            describe("it is the empty constructor of an event or value object", NoEmptyEventTest::isEmptyConstructor));
 
-    /** Breaks the rule on purpose. */
-    static class MakesAnEmptyEvent {
+    private static boolean isEmptyConstructor(JavaAccess<?> access) {
+        return access.getTarget() instanceof CodeUnitAccessTarget target
+                && target.getName().equals(JavaConstructor.CONSTRUCTOR_NAME) && target.getRawParameterTypes().isEmpty()
+                && (target.getOwner().isAssignableTo(DomainEvent.class) || target.getOwner().isAssignableTo(ValueObject.class));
+    }
+
+    /** Both break the rule on purpose. */
+    static class CallsTheEmptyConstructor {
         Object make() {
             return new OrderPlaced();
+        }
+    }
+
+    static class RefersToTheEmptyConstructor {
+        Supplier<OrderPlaced> make() {
+            return OrderPlaced::new;
         }
     }
 
@@ -36,10 +53,11 @@ class NoEmptyEventTest {
                 .importPackages("example.shop"));
     }
 
-    @Test
-    void aClassThatMakesAnEmptyEventFails() {
-        var classes = new ClassFileImporter().importClasses(MakesAnEmptyEvent.class);
+    @ParameterizedTest
+    @ValueSource(classes = {CallsTheEmptyConstructor.class, RefersToTheEmptyConstructor.class})
+    void aClassThatUsesTheEmptyConstructorFails(Class<?> type) {
+        var classes = new ClassFileImporter().importClasses(type);
         assertThatExceptionOfType(AssertionError.class).isThrownBy(() -> NO_EMPTY_EVENT.check(classes))
-                .withMessageContaining("MakesAnEmptyEvent.make()> calls constructor <example.shop.checkout.OrderPlaced.<init>()>");
+                .withMessageContaining("constructor <example.shop.checkout.OrderPlaced.<init>()>");
     }
 }

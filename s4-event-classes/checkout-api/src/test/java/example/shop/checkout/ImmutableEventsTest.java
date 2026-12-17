@@ -39,9 +39,15 @@ class ImmutableEventsTest {
     }
 
     @Test
-    void jacksonReadsAnEventBackThroughItsConstructor() {
+    void jacksonReadsAnEventBackWithoutSetters() {
         var mapper = JsonMapper.builder().build();
         assertThat(mapper.readValue(mapper.writeValueAsString(cancelled), OrderCancelled.class)).isEqualTo(cancelled);
+    }
+
+    @Test
+    void aListMissingFromTheJsonIsEmpty() {
+        var event = JsonMapper.builder().build().readValue("{}", OrderCancelled.class);
+        assertThat(event.getLines()).isEmpty();
     }
 
     @Test
