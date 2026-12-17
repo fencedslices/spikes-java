@@ -3,6 +3,7 @@ package example.shop.checkout;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -25,7 +26,9 @@ class ImmutableEventsTest {
 
     @ParameterizedTest
     @ValueSource(classes = {OrderPlaced.class, OrderCancelled.class, CancelledBy.class, Line.class})
-    void fieldsArePrivateAndMethodsTakeNoValues(Class<?> type) {
+    void onlyTheConstructorForAllValuesSetsThem(Class<?> type) {
+        assertThat(type.getConstructors()).singleElement()
+                .extracting(Constructor::getParameterCount).isEqualTo(type.getDeclaredFields().length);
         assertThat(type.getDeclaredFields()).isNotEmpty().allMatch(field -> Modifier.isPrivate(field.getModifiers()));
         assertThat(type.getDeclaredMethods()).filteredOn(method -> !method.getName().equals("equals"))
                 .isNotEmpty().extracting(Method::getParameterCount).containsOnly(0);

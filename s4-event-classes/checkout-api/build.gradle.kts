@@ -19,7 +19,8 @@ jsonSchema2Pojo {
     setIncludeConstructorPropertiesAnnotation(true)
 }
 
-// The generated constructor keeps the list it is given. It must copy it, so that nobody can change it later.
+// Two changes to the generated code: a constructor copies the list it is given, so that nobody can change it later,
+// and the constructor without parameters, which makes an event without values, is private.
 tasks.generateJsonSchema2Pojo {
     doLast {
         outputs.files.asFileTree.forEach { file ->
@@ -27,7 +28,7 @@ tasks.generateJsonSchema2Pojo {
             val lists = Regex("private List<.+> (\\w+) =").findAll(source).map { it.groupValues[1] }
             file.writeText(lists.fold(source) { text, list ->
                 text.replace("this.$list = $list;", "this.$list = ($list == null) ? List.of() : List.copyOf($list);")
-            })
+            }.replace("public ${file.nameWithoutExtension}() {", "private ${file.nameWithoutExtension}() {"))
         }
     }
 }

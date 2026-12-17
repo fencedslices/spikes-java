@@ -49,7 +49,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 22 tests pass (`ImmutableEventsTest` 8, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `NoEmptyEventTest` 3, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-17). Nothing is `@Disabled`.
+All 19 tests pass (`ImmutableEventsTest` 8, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-17). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -159,21 +159,26 @@ The document passes. A copy with `action` removed from the operation and a typo 
 
 Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and a channel's message at `#/components/messages/Missing`; both documents still pass. The same payload node with a structural error (`$ref: 5`) fails, so the node is checked, only not followed, and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
-### 7. Event classes that nobody can change: works, with generator settings and one replacement
+### 7. Event classes that nobody can change: works, with generator settings and a small change to the generated code
 
 jsonschema2pojo cannot generate records (reading, `GenerationConfig` as below, and the open request https://github.com/joelittlejohn/jsonschema2pojo/issues/1405). These settings in `checkout-api/build.gradle.kts` make classes without setters instead: `includeSetters = false`, `includeConstructors = true`, `includeAllPropertiesConstructor = true` and `setIncludeConstructorPropertiesAnnotation(true)`. `contract/schemas/order-cancelled.json` adds a nested object, an enum and a list.
 
-- **No way to change a value** (`ImmutableEventsTest.fieldsArePrivateAndMethodsTakeNoValues`): every field is private, and no method except `equals` takes a parameter. The fields are not `final`; the generator has no setting for it, short of an own rule factory (reading, `GenerationConfig` in `jsonschema2pojo-core` 1.3.3 with `javap`).
-- **Jackson reads an event back** through the constructor for all values (`ImmutableEventsTest.jacksonReadsAnEventBackWithoutSetters`, and `RestartRepublishTest` for `OrderPlaced` from the registry's table). It finds that constructor through `@ConstructorProperties`, which the setting `setIncludeConstructorPropertiesAnnotation(true)` adds.
-- **Nobody can change a list of an event.** The generated constructor would keep the very list it is given. A `doLast` of nine lines on `generateJsonSchema2Pojo` in `checkout-api/build.gradle.kts` changes that line in the generated source, so the constructor copies the list with `List.copyOf`. The event keeps its own copy when the publisher changes its list later (`ImmutableEventsTest.anEventKeepsItsOwnCopyOfAList`), and the getter's list refuses changes, also after Jackson has read the event back (`ImmutableEventsTest.nobodyCanChangeAListOfAnEvent`).
-- **An event stored before its list existed** can still be read: the missing list is empty (same test).
-- **The price is a text replacement in generated code.** It depends on how the generator writes a field and an assignment. If a new version writes them differently, both tests fail (**manual try**, 2026-12-17, with a pattern that does not match).
-- **Sets and maps are not covered.** A schema array with `uniqueItems` becomes a `Set` and then needs `jackson-databind` to compile, so it fails the build here (**manual try**, 2026-12-17: `package tools.jackson.databind.annotation does not exist`).
-- **A public constructor without parameters stays.** The generator always adds it, and has no setting to leave it out or make it private (reading, as above). It makes an event without values. `NoEmptyEventTest` keeps it out of the application's code: one ArchUnit rule fails the build when a class calls or refers to it on a `DomainEvent` or a `ValueObject`. Two classes break the rule on purpose: one with `new OrderPlaced()`, one with `CancelledBy::new`.
+- **Only one constructor, for all values, and no way to change them** (`ImmutableEventsTest.onlyTheConstructorForAllValuesSetsThem`): it is the only public constructor, every field is private, and no method except `equals` takes a parameter. The fields are not `final`; the generator has no setting for it, short of an own rule factory (reading, `GenerationConfig` in `jsonschema2pojo-core` 1.3.3 with `javap`).
+- **Jackson reads an event back** through that constructor (`ImmutableEventsTest.jacksonReadsAnEventBackWithoutSetters`, and `RestartRepublishTest` for `OrderPlaced` from the registry's table). It finds it through `@ConstructorProperties`, which the setting `setIncludeConstructorPropertiesAnnotation(true)` adds.
+
+**Two things no setting can do.** A `doLast` on `generateJsonSchema2Pojo` in `checkout-api/build.gradle.kts` changes the generated source after the generator has run:
+
+- **The constructor copies its lists** with `List.copyOf`; generated, it would keep the very list it is given. The event keeps its own copy when the publisher changes its list later (`ImmutableEventsTest.anEventKeepsItsOwnCopyOfAList`), and the getter's list refuses changes, also after Jackson has read the event back (`ImmutableEventsTest.nobodyCanChangeAListOfAnEvent`). A list that is missing from the JSON is empty (same test), so an event stored before its list existed can still be read.
+- **The constructor without parameters becomes private.** The generator always adds it as public (reading, `ConstructorRule` as above). It would make an event without values, and Jackson does not need it.
+- **The price is a text replacement in generated code.** It depends on how the generator writes a field, an assignment and a constructor. If a new version writes them differently, the tests above fail (**manual try**, 2026-12-17, with a list pattern that does not match and with the constructor left public).
+
+**Limits:**
+
+- **Only plain lists are covered.** A list inside a list is copied on the outside only (reading, `List.copyOf`). A list that contains `null` is refused, also when an event is read back (reading, same). A schema array with `uniqueItems` becomes a `Set` and then needs `jackson-databind` to compile, so it fails the build here (**manual try**, 2026-12-17: `package tools.jackson.databind.annotation does not exist`).
 - **The constructor takes values by position**, so two values of the same type can be swapped by mistake. No check here finds that.
 
 **Markers** (`ImmutableEventsTest.theSchemasMarkEventsAndTheirHelperTypes`): the schema keyword `javaInterfaces` puts jMolecules' `DomainEvent` on an event and `ValueObject` on a nested object. Each nested object, also one inside a list, becomes a top-level class in the event's package, and an enum becomes a nested type of the event.
 
 ## Summary
 
-The owner's choice works end to end on these versions. The generated classes have no setters. The costs are: nine lines in the build file make the generated constructor copy its lists, and a public constructor without parameters stays (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
+The owner's choice works end to end on these versions. The generated classes have no setters. The costs are: a few lines in the build file change the generated code, so that the constructor copies its lists and the one without parameters is private (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
