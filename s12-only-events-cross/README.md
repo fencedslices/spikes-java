@@ -14,7 +14,7 @@ Blueprint issue: only events cross between slices, 2026-12-13, in the blueprint 
 
 ## Result
 
-**Works, with one declaration per slice that publishes events.** Each slice keeps its events in a package beside its own: `example.shop.events.checkout` next to `example.shop.checkout`. A slice then depends on the other slice's events and not on the slice, so Modulith's `verify()` finds no cycle, and Modulith shows whose events a slice uses. Each events package is declared an open module, in the slice's API module, so the declaration moves with the slice. Two ArchUnit rules, run by `verify()`, keep everything but events out of `example.shop.events`, and keep each slice's base package empty.
+**Works, with one declaration per slice that publishes events.** Each slice keeps its events in a package beside its own: `example.shop.events.checkout` next to `example.shop.checkout`. A slice then depends on the other slice's events and not on the slice, so Modulith's `verify()` finds no cycle, and Modulith shows whose events a slice uses. Each events package is declared an open module, in the slice's API module, so the declaration moves with the slice. Three ArchUnit rules, run by `verify()`, keep everything but events out of `example.shop.events`, keep each slice's base package empty, and refuse any declaration that would open a slice.
 
 ## Layout
 
@@ -33,7 +33,9 @@ The declaration, in `checkout-api` as `package-info.java`:
 package example.shop.events.checkout;
 ```
 
-Modulith treats `example.shop.events` as a module of its own and `events.checkout` as a module nested in it. Without `OPEN`, other slices may not use a nested module ("Also tried"). Modulith's documentation calls open modules a hint at sub-optimal packaging in general (reading, 2026-12-17, https://docs.spring.io/spring-modulith/reference/fundamentals.html); here the module holds only events, which are public anyway.
+Modulith treats `example.shop.events` as a module of its own and `events.checkout` as a module nested in it. Without `OPEN`, other slices may not use a nested module ("Also tried"). The declaration is the price of these nested names; with `example.shop.checkoutevents` none is needed ("Also tried").
+
+**What `OPEN` switches off.** In Modulith 2.2.0, a use of an open module is not checked for exposure or nesting, and an open module is left out of the cycle check (reading, `ApplicationModule$QualifiedDependency` and `ApplicationModulesSliceAssignment` in `spring-modulith-core` with `javap`, 2026-12-17). For a package that holds only public events, that hides one thing: two events packages that use each other. Gradle refuses that, because each is in its own API module (manual try, 2026-12-17, both API modules depending on each other: `Circular dependency between the following tasks: :checkout-api:compileJava ... :payment-api:compileJava`).
 
 The test-only classes under `app/src/test/java/example/shop/` are left out of the structure check unless a test names them.
 
@@ -51,7 +53,7 @@ The test-only classes under `app/src/test/java/example/shop/` are left out of th
 
 ## Results
 
-Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker. All 12 tests pass. The structure tests are in `OnlyEventsCrossTest`; each failing case compares all lines of the message.
+Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker. All 13 tests pass. The structure tests are in `OnlyEventsCrossTest`; each failing case compares all lines of the message.
 
 | # | Observed | Test |
 |---|---|---|
@@ -61,12 +63,14 @@ Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker.
 | 4 | A class among the events that is not an event fails. | `aClassAmongTheEventsThatIsNotAnEventFails` |
 | 5 | A class directly in a slice's base package fails. | `aClassInASlicesBasePackageFails` |
 | 6 | An annotated event, its nested type, a `ValueObject`, and a `package-info` in a base package pass. | `anAnnotatedEventWithANestedTypeAValueObjectAndAPackageInfoPass` |
-| 7 | A slice without events passes, and so does an application without any. | `aSliceWithoutEventsPasses`, `anApplicationWithoutEventsPasses` |
+| 7 | An application without events passes. | `anApplicationWithoutEventsPasses` |
 | 8 | Payment compiles against `OrderPlaced` but not against checkout's internals, and checkout against `PaymentFailed` but not against payment's. | `PaymentCompileFenceTest`, `CheckoutCompileFenceTest` |
 | 9 | In the running application, an order makes both events arrive, and both publications end completed. | `EventFlowTest` |
 | 10 | Payment tested alone, without `app` and without checkout, passes Modulith's `verify()` and answers `OrderPlaced` with `PaymentFailed`. | `PaymentModuleTest` |
+| 11 | Declaring a slice open fails. | `openingASliceFails` |
+| 12 | Declaring an internal package a named interface fails. | `exposingAnInternalPackageFails` |
 
-The messages, one line each from 2, 3, 4, 5 and 8:
+The messages, one line each from 2, 3, 4, 5, 8, 11 and 12:
 
 ```
 - Module 'payment' depends on non-exposed type example.shop.checkout.internal.Checkout within module 'checkout'!
@@ -74,12 +78,15 @@ The messages, one line each from 2, 3, 4, 5 and 8:
 - Class <example.shop.events.checkout.NotAnEvent> does not implement org.jmolecules.ddd.types.ValueObject in (NotAnEvent.java:0) and Class <example.shop.events.checkout.NotAnEvent> does not implement org.jmolecules.event.types.DomainEvent in (NotAnEvent.java:0) and Class <example.shop.events.checkout.NotAnEvent> is not annotated with @DomainEvent in (NotAnEvent.java:0)
 - Class <example.shop.checkout.InBasePackage> does reside in a package 'example.shop.*' in (InBasePackage.java:0)
 package example.shop.checkout.internal does not exist
+- Class <example.shop.checkout.package-info> is annotated with @ApplicationModule in (package-info.java:0)
+- Class <example.shop.checkout.internal.package-info> is annotated with @NamedInterface in (package-info.java:0)
 ```
 
-**The two rules** are in `verifyStructure` and in the structure test below.
+**The three rules** are in `verifyStructure` and in the structure test below.
 
 - *Only events in `example.shop.events..`.* Every top-level class implements jMolecules' `DomainEvent` or `ValueObject`, or carries the `@DomainEvent` annotation. `ValueObject` is for top-level helper types of an event. The interfaces are the recommendation: jsonschema2pojo can set them with its schema keyword `javaInterfaces`, while an annotation needs an own annotator class (reading, `jsonschema2pojo-core` 1.3.3 with `javap`, 2026-12-16).
-- *No class in `example.shop.*`.* In ArchUnit, `*` stands for exactly one package level, so this covers the base package of every slice, also a new one. Modulith exposes a base package to all other slices; with this rule everything in a slice is private. It also rejects an event directly in `example.shop.events`, which would belong to no slice (manual try, 2026-12-17: `Class <example.shop.events.Stray> does reside in a package 'example.shop.*'`).
+- *No class in `example.shop.*`.* In ArchUnit, `*` stands for exactly one package level, so this covers the base package of every slice, also a new one. Modulith exposes a base package to all other slices; with this rule nothing in a slice is exposed by default. It also rejects an event directly in `example.shop.events`, which would belong to no slice (manual try, 2026-12-17: `Class <example.shop.events.Stray> does reside in a package 'example.shop.*'`).
+- *No `@ApplicationModule` and no `@NamedInterface` outside `example.shop.events..`.* Either one would open a slice's internals. In tests 11 and 12 payment also uses checkout's `Order`, and Modulith itself reports nothing: this rule's line is the only one. The rule also forbids a slice to declare modules of its own inside it.
 
 **Each part is needed** (manual tries, 2026-12-17, in a copy): without `areTopLevelClasses()` test 6 fails on the nested enum; without the `package-info` exception of the first rule every structure test that imports a declaration fails on it, and without that of the second rule test 6 fails; without `allowEmptyShould(true)` the application without events fails with "failed to check any classes".
 
@@ -93,7 +100,7 @@ package example.shop.checkout.internal does not exist
 
 **The fence and `verify()` guard different things.** The fence holds only while no one adds `project(":checkout")` to payment's build; with that line, `PaymentCompileFenceTest` fails (manual try, 2026-12-17). `verify()` holds whatever the build says: the test-only classes of tests 2 and 3 compile in `app`, which sees all of checkout.
 
-Own lines, with imports and blank lines: 5 for each publishing slice's declaration, 11 once for the two rules and the call to `verify()`.
+Own lines, with imports and blank lines: 5 for each publishing slice's declaration, 13 once for the three rules and the call to `verify()`.
 
 ## Also tried
 
@@ -108,6 +115,8 @@ Manual tries on 2026-12-17, each in a copy of this spike with both slices listen
 | The same single declaration in a small Gradle module that both API modules depend on | Payment tested alone passes. Not chosen: it is one more module, which a slice must take along when it moves, and Modulith sees one module `events`, so it shows that a slice uses events but not whose. |
 | `@ApplicationModule` without `OPEN` on each `example.shop.events.<slice>`, none on `events` | `Invalid sub-module reference from module 'payment' to module 'events.checkout' (via e.s.p.internal.PaymentListener -> e.s.e.c.OrderPlaced)!` |
 
+One more layout works and needs no declaration: events in `example.shop.checkoutevents` and `example.shop.paymentevents`. Each is an ordinary top-level module with an exposed base package, so nothing is opened and the cycle check covers it. The structure tests, adapted to these names, and `PaymentModuleTest` pass, and Modulith shows whose events a slice uses: `payment` depends on `checkoutevents` and `paymentevents` (manual try, 2026-12-17). Its price: the rules match `example.shop.*events`, so no slice name may end in "events".
+
 On 2026-12-13, before these layouts: events in `example.shop.checkout.events` as a named interface, with `allowedDependencies` declared per slice. It worked, but a slice that declared nothing was not restricted, so it needed an own check that every slice declares its dependencies.
 
 ## Not proven here
@@ -121,7 +130,7 @@ On 2026-12-13, before these layouts: events in `example.shop.checkout.events` as
 
 ## Recommendation
 
-Use this layout: events in `example.shop.events.<slice>` in the slice's API module, the declaration next to them, the structure test below, and builds that depend on other slices' API modules only. The declaration belongs to the publisher, so a slice takes it along when it moves, and its tests run without the rest of the application. The price is one `package-info.java` per slice that publishes; a forgotten one fails the build.
+Use this layout: events in `example.shop.events.<slice>` in the slice's API module, the declaration next to them, the structure test below, and builds that depend on other slices' API modules only. The declaration belongs to the publisher, so a slice takes it along when it moves, and its tests run without the rest of the application. The price of the nested names is one `package-info.java` per slice that publishes; a forgotten one fails the build. The names `example.shop.<slice>events` avoid that price, in exchange for a naming restriction ("Also tried").
 
 ### Text for the blueprint's RULES.md
 
@@ -130,7 +139,7 @@ Use this layout: events in `example.shop.events.<slice>` in the slice's API modu
 > **2. Slices exchange only events.** A slice never calls another slice's code or reads its tables. It keeps its own copy of the data it needs, filled from the other slice's events. Two slices may listen to each other.
 >
 > How they are checked:
-> - The structure test runs Spring Modulith's `verify()` with two ArchUnit rules. It fails on any use of another slice's types or beans, on a class under `<root>.events` that is neither an event (`DomainEvent`) nor a helper type (`ValueObject`), and on a class directly in a slice's base package.
+> - The structure test runs Spring Modulith's `verify()` with three ArchUnit rules. It fails on any use of another slice's types or beans, on a class under `<root>.events` that is neither an event (`DomainEvent`) nor a helper type (`ValueObject`), on a class directly in a slice's base package, and on `@ApplicationModule` or `@NamedInterface` outside `<root>.events`.
 > - A slice's build depends only on the API modules of other slices, so the compiler rejects the rest.
 > - Code review checks HTTP calls to another slice, SQL on another slice's tables, that an event is in its publisher's package, and that a `ValueObject` is an event's helper type.
 
@@ -143,6 +152,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import org.jmolecules.ddd.types.ValueObject;
 import org.jmolecules.event.types.DomainEvent;
 import org.junit.jupiter.api.Test;
+import org.springframework.modulith.ApplicationModule;
+import org.springframework.modulith.NamedInterface;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.core.VerificationOptions;
 
@@ -157,8 +168,10 @@ class ModularityTest {
                 .allowEmptyShould(true);
         var nothingInBasePackages = noClasses().that().doNotHaveSimpleName("package-info")
                 .should().resideInAPackage("example.shop.*");
+        var nothingOpensASlice = noClasses().that().resideOutsideOfPackage("example.shop.events..")
+                .should().beAnnotatedWith(ApplicationModule.class).orShould().beAnnotatedWith(NamedInterface.class);
         ApplicationModules.of(ShopApplication.class).verify(VerificationOptions.defaults()
-                .andAdditionalVerifications(onlyEventsAmongTheEvents, nothingInBasePackages));
+                .andAdditionalVerifications(onlyEventsAmongTheEvents, nothingInBasePackages, nothingOpensASlice));
     }
 }
 ```
