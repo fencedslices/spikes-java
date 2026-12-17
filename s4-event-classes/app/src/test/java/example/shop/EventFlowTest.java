@@ -1,12 +1,18 @@
 package example.shop;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import example.shop.checkout.CancelledBy;
+import example.shop.checkout.Line;
+import example.shop.checkout.OrderCancelled;
 import example.shop.checkout.OrderPlaced;
 import example.shop.checkout.internal.Checkout;
 import org.junit.jupiter.api.Test;
@@ -64,5 +70,21 @@ class EventFlowTest {
         OrderPlaced read = (OrderPlaced) serializer.deserialize(json, OrderPlaced.class);
         assertThat(read.getOrderId()).isEqualTo(orderId);
         assertThat(read.getTotalCents()).isEqualTo(4250);
+    }
+
+    @Test
+    void theRegistryReadsListsBackUnmodifiable() {
+        var lines = new ArrayList<>(List.of(new Line("sku-1")));
+        var event = new OrderCancelled(UUID.randomUUID(), OrderCancelled.Reason.CUSTOMER, new CancelledBy("customer-17"), lines);
+
+        var read = serializer.deserialize(serializer.serialize(event), OrderCancelled.class);
+        assertThat(read).isEqualTo(event);
+        assertThatExceptionOfType(UnsupportedOperationException.class).isThrownBy(() -> read.getLines().clear());
+
+        // An event stored before it had a list.
+        var withoutList = serializer.deserialize("{}", OrderCancelled.class);
+        assertThat(withoutList.getLines()).isEmpty();
+        assertThatExceptionOfType(UnsupportedOperationException.class)
+                .isThrownBy(() -> withoutList.getLines().add(new Line("sku-2")));
     }
 }

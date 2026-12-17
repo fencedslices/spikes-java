@@ -45,18 +45,7 @@ class ImmutableEventsTest {
     }
 
     @Test
-    void aListMissingFromTheJsonIsEmpty() {
-        var event = JsonMapper.builder().build().readValue("{}", OrderCancelled.class);
-        assertThat(event.getLines()).isEmpty();
-    }
-
-    @Test
-    void aListIsOnlyAsImmutableAsTheOneGivenToTheConstructor() {
+    void aListIsTheOneGivenToTheConstructor() {
         assertThatExceptionOfType(UnsupportedOperationException.class).isThrownBy(() -> cancelled.getLines().clear());
-
-        var mapper = JsonMapper.builder().build();
-        var readBack = mapper.readValue(mapper.writeValueAsString(cancelled), OrderCancelled.class);
-        readBack.getLines().clear();
-        assertThat(readBack.getLines()).isEmpty();
     }
 }
