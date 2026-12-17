@@ -27,9 +27,8 @@ class OnlyEventsCrossTest {
     @Test
     void slicesThatListenToEachOtherPass() {
         var modules = ApplicationModules.of(ShopApplication.class);
-        var events = modules.getModuleByName("events").orElseThrow();
-        assertThat(modules.getModuleByName("checkout").orElseThrow().getDirectDependencies(modules).contains(events)).isTrue();
-        assertThat(modules.getModuleByName("payment").orElseThrow().getDirectDependencies(modules).contains(events)).isTrue();
+        assertThat(dependencies("checkout", modules)).containsExactlyInAnyOrder("events.checkout", "events.payment");
+        assertThat(dependencies("payment", modules)).containsExactlyInAnyOrder("events.payment", "events.checkout");
         assertThat(publishedEvents(modules)).containsExactlyInAnyOrder("OrderPlaced", "PaymentFailed");
 
         verifyStructure(modules);
@@ -75,9 +74,9 @@ class OnlyEventsCrossTest {
     }
 
     @Test
-    void anAnnotatedEventWithANestedTypeAValueObjectAndPackageInfosPass() {
+    void anAnnotatedEventWithANestedTypeAValueObjectAndAPackageInfoPass() {
         var modules = withTestClasses("events/checkout/OrderCancelled", "events/checkout/CancelledBy.class",
-                "events/checkout/package-info.class", "checkout/package-info.class");
+                "checkout/package-info.class");
         assertThat(publishedEvents(modules)).containsExactlyInAnyOrder("OrderPlaced", "OrderCancelled", "PaymentFailed");
 
         assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
@@ -117,6 +116,11 @@ class OnlyEventsCrossTest {
                 .should().resideInAPackage("example.shop.*");
         modules.verify(VerificationOptions.defaults()
                 .andAdditionalVerifications(onlyEventsAmongTheEvents, nothingInBasePackages));
+    }
+
+    private static Stream<String> dependencies(String slice, ApplicationModules modules) {
+        return modules.getModuleByName(slice).orElseThrow().getDirectDependencies(modules).uniqueModules()
+                .map(module -> module.getIdentifier().toString());
     }
 
     private static Stream<String> publishedEvents(ApplicationModules modules) {
