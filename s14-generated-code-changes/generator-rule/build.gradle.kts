@@ -1,4 +1,4 @@
-import example.build.ImmutableEventsRuleFactory
+import example.generator.ImmutableEventsRuleFactory
 
 buildscript {
     dependencies { classpath("example.build:build-logic") }
