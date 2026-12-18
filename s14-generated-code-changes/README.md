@@ -59,12 +59,12 @@ Run with: `./gradlew --project-dir s14-generated-code-changes check`
 | List with generics and annotations, `List<@Valid Line>` | correct: `anEventKeepsItsOwnCopyOfEachList`, `aMissingListIsEmptyAndNobodyCanChangeIt` | correct: same tests |
 | Class without lists (`OrderPlaced`, `CancelledBy`) | correct: `onlyTheConstructorForAllValuesSetsThem` | correct: same test |
 | Three lists in one class; `skus` is part of `skusBackordered` | correct: the tests above, on `OrderPacked` | correct: same tests |
-| Nested object; list of nested objects that have a list (`Box.skus`) | correct: the tests above, on `CancelledBy`, `Line`, `Box` | correct: same tests |
+| Nested object; list of nested objects that have a list as their first property (`Box.skus`) | correct: the tests above, on `CancelledBy`, `Line`, `Box` | correct: same tests |
 | List inside a list | outer list copied; inner lists stay the caller's: `aListInsideAListIsNotCopied` | the same |
 | Two constructors in one class (without parameters, and for all values) | each changed as it should: `onlyTheConstructorForAllValuesSetsThem` | the same |
 | Jackson 3 reads an event back; its lists cannot be changed | correct: `jacksonReadsAnEventBackWithoutSetters`, `nobodyCanChangeAListOfAnEventReadBack` | correct: same tests |
 | Other line breaks in the generated text | not affected: it changes the code model, before any text exists; the manual try below stays green | **breaks silently**: changes nothing, 13 of 15 tests fail (manual try below) |
-| Red when a change is undone | yes, each of the two (manual try below) | not repeated here |
+| Red when a change is undone, or the copies are moved one statement down | yes, each (manual try below) | not repeated here |
 | Own lines, without comments and blank lines | 28 in the rule (7 of them imports), 10 in `generator-rule/build.gradle.kts`, 13 for `build-logic`'s build and settings, 1 `includeBuild` | 11 |
 | Pulls in | an included build; no library beyond the generator | nothing |
 | Time of the generate task, with the change (3 runs, `--profile`) | 0.20 to 0.28 s | 0.21 to 0.28 s |
@@ -77,6 +77,8 @@ Run with: `./gradlew --project-dir s14-generated-code-changes check`
 
 - `constructor.mods().setPrivate()` removed: `onlyTheConstructorForAllValuesSetsThem` fails for all 6 classes, "15 tests completed, 6 failed".
 - The list filter set to `param -> false`: `anEventKeepsItsOwnCopyOfEachList` and `aMissingListIsEmptyAndNobodyCanChangeIt` fail for all 3 classes with lists, and `nobodyCanChangeAListOfAnEventReadBack` fails, "15 tests completed, 7 failed".
+
+- `pos(1)` changed to `pos(2)`, which puts the copies after the first field assignment, where `pos(1)` would put them if the generator wrote no `super()`: `anEventKeepsItsOwnCopyOfEachList`, `aMissingListIsEmptyAndNobodyCanChangeIt` and `nobodyCanChangeAListOfAnEventReadBack` fail for `Box`, "15 tests completed, 3 failed".
 
 The first try of the first change, before `generator-rule/build.gradle.kts` declared the rule as an input, stayed green: `generateJsonSchema2Pojo UP-TO-DATE`, `test UP-TO-DATE`. The plugin's task inputs are its settings as text, which name the rule class but not its code (reading, `GenerateJsonSchemaJavaTask`). Declaring the build file's class path as an input fixed it; the runs above are with that line.
 
@@ -95,7 +97,7 @@ The first try of the first change, before `generator-rule/build.gradle.kts` decl
 
 ## On a generator upgrade (reading)
 
-The rule uses only public parts of jsonschema2pojo 1.3.3: `RuleFactory`'s public constructor, `getConstructorRule()`, the `Rule` interface, and the code model's `JMods.setPrivate()`, `JBlock.pos(int)` and `JBlock.assign`. It does not extend `ConstructorRule` or touch package-private code. It assumes two things about what the generator writes: a constructor with parameters starts with `super()`, and a list parameter is assigned to its field. If either changes, the tests fail; they do not pass silently.
+The rule uses only public parts of jsonschema2pojo 1.3.3: `RuleFactory`'s public constructor, `getConstructorRule()`, the `Rule` interface, and the code model's `JMods.setPrivate()`, `JBlock.pos(int)` and `JBlock.assign`. It does not extend `ConstructorRule` or touch package-private code. It assumes two things about what the generator writes: a constructor with parameters starts with exactly one statement, `super()`, before the field assignments, and a list parameter is assigned to its field. The copies go in at position 1 of the constructor body. If the generator wrote one statement fewer or more there, the copy of `Box`'s first property, the list `skus`, would come after `this.skus = skus`, and three tests fail for `Box` (manual try below). The guard is that one schema with a list as its first property; a change that moves the copies only after a field that is not a list stays unnoticed.
 
 ## Not proven
 

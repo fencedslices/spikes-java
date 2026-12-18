@@ -17,8 +17,8 @@
         "javaInterfaces": ["org.jmolecules.ddd.types.ValueObject"],
         "additionalProperties": false,
         "properties": {
-          "label": { "type": "string" },
-          "skus": { "type": "array", "items": { "type": "string" } }
+          "skus": { "type": "array", "items": { "type": "string" } },
+          "label": { "type": "string" }
         }
       }
     },

@@ -25,7 +25,7 @@ class ImmutableEventsTest {
     private final OrderCancelled cancelled = new OrderCancelled(UUID.randomUUID(), OrderCancelled.Reason.CUSTOMER,
             new CancelledBy("customer-17"), List.of(new Line("sku-1")));
     private final OrderPacked packed = new OrderPacked(UUID.randomUUID(), List.of("sku-1"), List.of("sku-2"),
-            List.of(new Box("box-1", List.of("sku-1"))), List.of(List.of("sku-1")));
+            List.of(new Box(List.of("sku-1"), "box-1")), List.of(List.of("sku-1")));
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @ParameterizedTest
@@ -47,9 +47,10 @@ class ImmutableEventsTest {
     @ParameterizedTest
     @ValueSource(classes = {OrderCancelled.class, OrderPacked.class, Box.class})
     void anEventKeepsItsOwnCopyOfEachList(Class<?> type) throws Exception {
-        var given = Arrays.stream(constructorForAllValues(type).getParameterTypes())
+        var constructor = constructorForAllValues(type);
+        var given = Arrays.stream(constructor.getParameterTypes())
                 .map(parameter -> parameter == List.class ? new ArrayList<Object>(List.of("given")) : null).toArray();
-        var event = constructorForAllValues(type).newInstance(given);
+        var event = constructor.newInstance(given);
         Arrays.stream(given).filter(List.class::isInstance).forEach(list -> ((List<?>) list).clear());
 
         assertThat(lists(event)).isNotEmpty().allSatisfy(list -> assertThat(list).containsExactly("given"));
@@ -58,7 +59,8 @@ class ImmutableEventsTest {
     @ParameterizedTest
     @ValueSource(classes = {OrderCancelled.class, OrderPacked.class, Box.class})
     void aMissingListIsEmptyAndNobodyCanChangeIt(Class<?> type) throws Exception {
-        var built = constructorForAllValues(type).newInstance(new Object[constructorForAllValues(type).getParameterCount()]);
+        var constructor = constructorForAllValues(type);
+        var built = constructor.newInstance(new Object[constructor.getParameterCount()]);
         var readBack = mapper.readValue("{}", type);
 
         assertThat(Stream.concat(lists(built).stream(), lists(readBack).stream())).isNotEmpty().allSatisfy(list -> {
