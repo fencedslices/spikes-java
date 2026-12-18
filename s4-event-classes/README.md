@@ -176,7 +176,7 @@ jsonschema2pojo cannot generate records (reading, `GenerationConfig` as below, a
 
 - **Only plain lists are covered.** An object whose schema allows further properties gets a map and a public method that changes it; `"additionalProperties": false` prevents that. A list inside a list is copied on the outside only (reading, `List.copyOf`). A list that contains `null` is refused, also when an event is read back (reading, same). A schema array with `uniqueItems` becomes a `Set` and then needs `jackson-databind` to compile, so it fails the build here (**manual try**, 2026-12-17: `package tools.jackson.databind.annotation does not exist`).
 - **The test names the classes it checks.** A new event is not checked until someone adds it.
-- **The constructor takes values by position**, so two values of the same type can be swapped by mistake. No check here finds that.
+- **The constructor takes values by position**, so two values of the same type can be swapped by mistake. Only for `OrderPlaced` from `Checkout` would a test notice: `EventFlowTest` checks `customerId` and `currency` in the stored JSON. No check covers other events or other callers.
 
 **Markers** (`ImmutableEventsTest.theSchemasMarkEventsAndTheirHelperTypes`): the schema keyword `javaInterfaces` puts jMolecules' `DomainEvent` on an event and `ValueObject` on a nested object. Each nested object, also one inside a list, becomes a top-level class in the event's package, and an enum becomes a nested type of the event.
 
