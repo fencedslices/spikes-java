@@ -26,7 +26,7 @@ class CheckoutCompileFenceTest {
 
     @Test
     void paymentsEventCompilesButPaymentsListenerDoesNot() throws Exception {
-        assertThat(compile("UsesEvent", "import example.shop.events.payment.PaymentFailed; class UsesEvent { PaymentFailed event; }"))
+        assertThat(compile("UsesEvent", "import example.shop.paymentevents.PaymentFailed; class UsesEvent { PaymentFailed event; }"))
                 .isEmpty();
         assertThat(compile("UsesPayment", "import example.shop.payment.internal.PaymentListener; class UsesPayment { PaymentListener payment; }"))
                 .contains("package example.shop.payment.internal does not exist");

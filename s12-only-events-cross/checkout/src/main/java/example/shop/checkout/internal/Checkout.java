@@ -2,7 +2,7 @@ package example.shop.checkout.internal;
 
 import java.util.UUID;
 
-import example.shop.events.checkout.OrderPlaced;
+import example.shop.checkoutevents.OrderPlaced;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

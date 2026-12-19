@@ -26,7 +26,7 @@ class PaymentCompileFenceTest {
 
     @Test
     void checkoutsEventCompilesButCheckoutsBeanDoesNot() throws Exception {
-        assertThat(compile("UsesEvent", "import example.shop.events.checkout.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
+        assertThat(compile("UsesEvent", "import example.shop.checkoutevents.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
                 .isEmpty();
         assertThat(compile("UsesCheckout", "import example.shop.checkout.internal.Checkout; class UsesCheckout { Checkout checkout; }"))
                 .contains("package example.shop.checkout.internal does not exist");

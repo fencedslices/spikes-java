@@ -1,7 +1,7 @@
 package example.shop.payment.internal;
 
-import example.shop.events.checkout.OrderPlaced;
-import example.shop.events.payment.PaymentFailed;
+import example.shop.checkoutevents.OrderPlaced;
+import example.shop.paymentevents.PaymentFailed;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;

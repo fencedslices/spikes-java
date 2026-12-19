@@ -41,7 +41,7 @@ class EventFlowTest {
                 .sql("SELECT listener_id || ' ' || status FROM event_publication WHERE serialized_event LIKE ?")
                 .param("%" + orderId + "%").query(String.class).list())
                 .containsExactlyInAnyOrder(
-                        "example.shop.payment.internal.PaymentListener.on(example.shop.events.checkout.OrderPlaced) COMPLETED",
-                        "example.shop.checkout.internal.PaymentFailedListener.on(example.shop.events.payment.PaymentFailed) COMPLETED"));
+                        "example.shop.payment.internal.PaymentListener.on(example.shop.checkoutevents.OrderPlaced) COMPLETED",
+                        "example.shop.checkout.internal.PaymentFailedListener.on(example.shop.paymentevents.PaymentFailed) COMPLETED"));
     }
 }

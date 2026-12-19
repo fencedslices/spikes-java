@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -19,7 +20,7 @@ import org.springframework.modulith.core.VerificationOptions;
 import org.springframework.modulith.core.Violations;
 
 /**
- * Each slice's events live in example.shop.events.<slice>, and everything in example.shop.<slice> is private. The
+ * Each slice's events live in example.shop.<slice>events, and nothing in example.shop.<slice> is exposed. The
  * test-only classes under example/shop/ are left out unless a test imports them on purpose.
  */
 class OnlyEventsCrossTest {
@@ -29,8 +30,8 @@ class OnlyEventsCrossTest {
     @Test
     void slicesThatListenToEachOtherPass() {
         var modules = ApplicationModules.of(ShopApplication.class);
-        assertThat(dependencies("checkout", modules)).containsExactlyInAnyOrder("events.checkout", "events.payment");
-        assertThat(dependencies("payment", modules)).containsExactlyInAnyOrder("events.payment", "events.checkout");
+        assertThat(dependencies("checkout", modules)).containsExactlyInAnyOrder("checkoutevents", "paymentevents");
+        assertThat(dependencies("payment", modules)).containsExactlyInAnyOrder("paymentevents", "checkoutevents");
         assertThat(publishedEvents(modules)).containsExactlyInAnyOrder("OrderPlaced", "PaymentFailed");
 
         verifyStructure(modules);
@@ -63,10 +64,10 @@ class OnlyEventsCrossTest {
 
     @Test
     void aClassAmongTheEventsThatIsNotAnEventFails() {
-        assertStructureViolations(withTestClasses("events/checkout/NotAnEvent.class"),
-                "- Class <example.shop.events.checkout.NotAnEvent> does not implement org.jmolecules.ddd.types.ValueObject in (NotAnEvent.java:0)"
-                        + " and Class <example.shop.events.checkout.NotAnEvent> does not implement org.jmolecules.event.types.DomainEvent in (NotAnEvent.java:0)"
-                        + " and Class <example.shop.events.checkout.NotAnEvent> is not annotated with @DomainEvent in (NotAnEvent.java:0)");
+        assertStructureViolations(withTestClasses("checkoutevents/NotAnEvent.class"),
+                "- Class <example.shop.checkoutevents.NotAnEvent> does not implement org.jmolecules.ddd.types.ValueObject in (NotAnEvent.java:0)"
+                        + " and Class <example.shop.checkoutevents.NotAnEvent> does not implement org.jmolecules.event.types.DomainEvent in (NotAnEvent.java:0)"
+                        + " and Class <example.shop.checkoutevents.NotAnEvent> is not annotated with @DomainEvent in (NotAnEvent.java:0)");
     }
 
     @Test
@@ -77,8 +78,8 @@ class OnlyEventsCrossTest {
 
     @Test
     void anAnnotatedEventWithANestedTypeAValueObjectAndAPackageInfoPass() {
-        var modules = withTestClasses("events/checkout/OrderCancelled", "events/checkout/CancelledBy.class",
-                "payment/package-info.class");
+        var modules = withTestClasses("checkoutevents/OrderCancelled", "checkoutevents/CancelledBy.class",
+                "checkoutevents/package-info.class", "payment/package-info.class");
         assertThat(publishedEvents(modules)).containsExactlyInAnyOrder("OrderPlaced", "OrderCancelled", "PaymentFailed");
 
         assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
@@ -97,9 +98,35 @@ class OnlyEventsCrossTest {
     }
 
     @Test
+    void aSliceWhoseNameEndsInEventsFails() {
+        assertStructureViolations(withTestClasses("newsevents/internal/News.class"),
+                "- Class <example.shop.newsevents.internal.News> does not implement org.jmolecules.ddd.types.ValueObject in (News.java:0)"
+                        + " and Class <example.shop.newsevents.internal.News> does not implement org.jmolecules.event.types.DomainEvent in (News.java:0)"
+                        + " and Class <example.shop.newsevents.internal.News> is not annotated with @DomainEvent in (News.java:0)");
+    }
+
+    @Test
+    void twoEventsModulesThatUseEachOtherFail() {
+        assertStructureViolations(withTestClasses("checkoutevents/OrderOnHold.class", "paymentevents/PaymentRetried.class"),
+                "- Cycle detected: Slice checkoutevents -> ",
+                "                Slice paymentevents -> ",
+                "                Slice checkoutevents",
+                "  1. Dependencies of Slice checkoutevents",
+                "    - Constructor <example.shop.checkoutevents.OrderOnHold.<init>(example.shop.paymentevents.PaymentFailed)>"
+                        + " has parameter of type <example.shop.paymentevents.PaymentFailed> in (OrderOnHold.java:0)",
+                "    - Field <example.shop.checkoutevents.OrderOnHold.cause> has type <example.shop.paymentevents.PaymentFailed> in (OrderOnHold.java:0)",
+                "    - Method <example.shop.checkoutevents.OrderOnHold.cause()> has return type <example.shop.paymentevents.PaymentFailed> in (OrderOnHold.java:0)",
+                "  2. Dependencies of Slice paymentevents",
+                "    - Constructor <example.shop.paymentevents.PaymentRetried.<init>(example.shop.checkoutevents.OrderOnHold)>"
+                        + " has parameter of type <example.shop.checkoutevents.OrderOnHold> in (PaymentRetried.java:0)",
+                "    - Field <example.shop.paymentevents.PaymentRetried.hold> has type <example.shop.checkoutevents.OrderOnHold> in (PaymentRetried.java:0)",
+                "    - Method <example.shop.paymentevents.PaymentRetried.hold()> has return type <example.shop.checkoutevents.OrderOnHold> in (PaymentRetried.java:0)");
+    }
+
+    @Test
     void anApplicationWithoutEventsPasses() {
         var modules = ApplicationModules.of(ShopApplication.class,
-                location -> MAIN_ONLY.includes(location) && !location.contains("/example/shop/events/"));
+                location -> MAIN_ONLY.includes(location) && !location.matches(Pattern.compile(".*/example/shop/\\w+events/.*")));
         assertThat(publishedEvents(modules)).isEmpty();
 
         assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
@@ -111,20 +138,20 @@ class OnlyEventsCrossTest {
                 .satisfies(violations -> assertThat(violations.getMessage().lines()).containsExactlyInAnyOrder(lines));
     }
 
-    /** Modulith's verify() plus three rules: only events and value objects among the events, no class in a slice's base package,
-     *  and no declaration that opens a slice. */
+    /** Modulith's verify() plus three rules: only events and value objects in the events packages, no class in a slice's
+     *  base package, and no declaration that would expose a slice. */
     private static void verifyStructure(ApplicationModules modules) {
-        var onlyEventsAmongTheEvents = classes().that().resideInAPackage("example.shop.events..")
+        var onlyEventsInEventsPackages = classes().that().resideInAPackage("example.shop.*events..")
                 .and().areTopLevelClasses().and().doNotHaveSimpleName("package-info")
                 .should().implement(DomainEvent.class).orShould().implement(ValueObject.class)
                 .orShould().beAnnotatedWith(org.jmolecules.event.annotation.DomainEvent.class)
                 .allowEmptyShould(true);
         var nothingInBasePackages = noClasses().that().doNotHaveSimpleName("package-info")
-                .should().resideInAPackage("example.shop.*");
-        var nothingOpensASlice = noClasses().that().resideOutsideOfPackage("example.shop.events..")
-                .should().beAnnotatedWith(ApplicationModule.class).orShould().beAnnotatedWith(NamedInterface.class);
+                .and().resideOutsideOfPackage("example.shop.*events").should().resideInAPackage("example.shop.*");
+        var noDeclarations = noClasses().should().beAnnotatedWith(ApplicationModule.class)
+                .orShould().beAnnotatedWith(NamedInterface.class);
         modules.verify(VerificationOptions.defaults()
-                .andAdditionalVerifications(onlyEventsAmongTheEvents, nothingInBasePackages, nothingOpensASlice));
+                .andAdditionalVerifications(onlyEventsInEventsPackages, nothingInBasePackages, noDeclarations));
     }
 
     private static Stream<String> dependencies(String slice, ApplicationModules modules) {

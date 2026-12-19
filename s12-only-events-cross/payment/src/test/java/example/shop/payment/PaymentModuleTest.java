@@ -2,8 +2,8 @@ package example.shop.payment;
 
 import java.util.UUID;
 
-import example.shop.events.checkout.OrderPlaced;
-import example.shop.events.payment.PaymentFailed;
+import example.shop.checkoutevents.OrderPlaced;
+import example.shop.paymentevents.PaymentFailed;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
