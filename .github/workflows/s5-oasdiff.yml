@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: oasdiff breaking, base -> compatible
         id: diff
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: s5-oasdiff/base.yaml
           revision: s5-oasdiff/compatible.yaml
@@ -50,7 +50,7 @@ jobs:
       - name: oasdiff breaking, base -> breaking
         id: diff
         continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: s5-oasdiff/base.yaml
           revision: s5-oasdiff/breaking.yaml
@@ -60,7 +60,7 @@ jobs:
       - name: oasdiff breaking, base -> OpenAPI 3.1 type-array change
         id: diff31
         continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: s5-oasdiff/base.yaml
           revision: s5-oasdiff/breaking-31.yaml
@@ -115,7 +115,7 @@ jobs:
       - name: oasdiff, base branch -> HEAD (guarded)
         id: guarded
         if: steps.guard.outputs.exists == 'true'
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: origin/${{ env.BASE_REF }}:s5-oasdiff/base.yaml
           revision: HEAD:s5-oasdiff/base.yaml
@@ -130,7 +130,7 @@ jobs:
       - name: oasdiff, base branch -> HEAD (guarded, new contract)
         id: guarded-new
         if: steps.guard-new.outputs.exists == 'true'
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: origin/${{ env.BASE_REF }}:s5-oasdiff/not-on-main.yaml
           revision: HEAD:s5-oasdiff/base.yaml
@@ -148,7 +148,7 @@ jobs:
       - name: oasdiff, base branch -> HEAD (unguarded, new contract)
         id: unguarded-new
         continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: origin/${{ env.BASE_REF }}:s5-oasdiff/not-on-main.yaml
           revision: HEAD:s5-oasdiff/base.yaml
@@ -158,7 +158,7 @@ jobs:
       - name: oasdiff, git refs, base -> breaking
         id: refs-break
         continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
         with:
           base: HEAD:s5-oasdiff/base.yaml
           revision: HEAD:s5-oasdiff/breaking.yaml
