@@ -88,13 +88,19 @@ class OnlyEventsCrossTest {
     @Test
     void openingASliceFails() {
         assertStructureViolations(withTestClasses("checkout/package-info.class", "payment/internal/UsesCheckoutType.class"),
-                "- Class <example.shop.checkout.package-info> is annotated with @ApplicationModule in (package-info.java:0)");
+                "- Class <example.shop.checkout.package-info> is meta-annotated with @ApplicationModule in (package-info.java:0)");
     }
 
     @Test
     void exposingAnInternalPackageFails() {
         assertStructureViolations(withTestClasses("checkout/internal/package-info.class", "payment/internal/UsesCheckoutType.class"),
-                "- Class <example.shop.checkout.internal.package-info> is annotated with @NamedInterface in (package-info.java:0)");
+                "- Class <example.shop.checkout.internal.package-info> is meta-annotated with @NamedInterface in (package-info.java:0)");
+    }
+
+    @Test
+    void exposingAClassThroughAnAnnotationThatCarriesNamedInterfaceFails() {
+        assertStructureViolations(withTestClasses("checkout/internal/Leak.class", "payment/internal/UsesLeak.class"),
+                "- Class <example.shop.checkout.internal.Leak> is meta-annotated with @NamedInterface in (Leak.java:0)");
     }
 
     @Test
@@ -127,6 +133,8 @@ class OnlyEventsCrossTest {
     void anApplicationWithoutEventsPasses() {
         var modules = ApplicationModules.of(ShopApplication.class,
                 location -> MAIN_ONLY.includes(location) && !location.matches(Pattern.compile(".*/example/shop/\\w+events/.*")));
+        assertThat(modules.stream().map(module -> module.getIdentifier().toString()))
+                .containsExactlyInAnyOrder("checkout", "payment");
         assertThat(publishedEvents(modules)).isEmpty();
 
         assertThatCode(() -> verifyStructure(modules)).doesNotThrowAnyException();
@@ -148,8 +156,8 @@ class OnlyEventsCrossTest {
                 .allowEmptyShould(true);
         var nothingInBasePackages = noClasses().that().doNotHaveSimpleName("package-info")
                 .and().resideOutsideOfPackage("example.shop.*events").should().resideInAPackage("example.shop.*");
-        var noDeclarations = noClasses().should().beAnnotatedWith(ApplicationModule.class)
-                .orShould().beAnnotatedWith(NamedInterface.class);
+        var noDeclarations = noClasses().should().beMetaAnnotatedWith(ApplicationModule.class)
+                .orShould().beMetaAnnotatedWith(NamedInterface.class);
         modules.verify(VerificationOptions.defaults()
                 .andAdditionalVerifications(onlyEventsInEventsPackages, nothingInBasePackages, noDeclarations));
     }

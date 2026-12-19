@@ -44,7 +44,7 @@ The test-only classes under `app/src/test/java/example/shop/` are left out of th
 
 ## Results
 
-Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker. All 15 tests pass. The structure tests are in `OnlyEventsCrossTest`; each failing case compares all lines of the message.
+Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker. All 16 tests pass. The structure tests are in `OnlyEventsCrossTest`; each failing case compares all lines of the message.
 
 | # | Observed | Test |
 |---|---|---|
@@ -54,7 +54,7 @@ Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker.
 | 4 | A class in an events package that is not an event fails. | `aClassAmongTheEventsThatIsNotAnEventFails` |
 | 5 | A class directly in a slice's base package fails. | `aClassInASlicesBasePackageFails` |
 | 6 | An annotated event, its nested type, a `ValueObject`, and a `package-info` in an events package and in a base package pass. | `anAnnotatedEventWithANestedTypeAValueObjectAndAPackageInfoPass` |
-| 7 | An application without events passes. | `anApplicationWithoutEventsPasses` |
+| 7 | An application without events passes; the test first asserts that Modulith still finds `checkout` and `payment`. | `anApplicationWithoutEventsPasses` |
 | 8 | Payment compiles against `OrderPlaced` but not against checkout's internals, and checkout against `PaymentFailed` but not against payment's. | `PaymentCompileFenceTest`, `CheckoutCompileFenceTest` |
 | 9 | In the running application, an order makes both events arrive, and both publications end completed. | `EventFlowTest` |
 | 10 | Payment tested alone, without `app` and without checkout, passes Modulith's `verify()` and answers `OrderPlaced` with `PaymentFailed`. | `PaymentModuleTest` |
@@ -62,8 +62,9 @@ Run with `./gradlew --project-dir s12-only-events-cross check`. It needs Docker.
 | 12 | Declaring an internal package a named interface fails. | `exposingAnInternalPackageFails` |
 | 13 | A slice whose name ends in "events" fails. | `aSliceWhoseNameEndsInEventsFails` |
 | 14 | Two events modules that use each other fail Modulith's cycle check. | `twoEventsModulesThatUseEachOtherFail` |
+| 15 | A class in a slice's internal package, exposed through an own annotation that carries `@NamedInterface`, fails. | `exposingAClassThroughAnAnnotationThatCarriesNamedInterfaceFails` |
 
-The messages, the first line each, from 2, 3, 4, 5, 8, 11, 12, 13 and 14:
+The messages, the first line each, from 2, 3, 4, 5, 8, 11, 12, 13, 14 and 15:
 
 ```
 - Module 'payment' depends on non-exposed type example.shop.checkout.internal.Checkout within module 'checkout'!
@@ -71,19 +72,20 @@ The messages, the first line each, from 2, 3, 4, 5, 8, 11, 12, 13 and 14:
 - Class <example.shop.checkoutevents.NotAnEvent> does not implement org.jmolecules.ddd.types.ValueObject in (NotAnEvent.java:0) and Class <example.shop.checkoutevents.NotAnEvent> does not implement org.jmolecules.event.types.DomainEvent in (NotAnEvent.java:0) and Class <example.shop.checkoutevents.NotAnEvent> is not annotated with @DomainEvent in (NotAnEvent.java:0)
 - Class <example.shop.checkout.InBasePackage> does reside in a package 'example.shop.*' in (InBasePackage.java:0)
 package example.shop.checkout.internal does not exist
-- Class <example.shop.checkout.package-info> is annotated with @ApplicationModule in (package-info.java:0)
-- Class <example.shop.checkout.internal.package-info> is annotated with @NamedInterface in (package-info.java:0)
+- Class <example.shop.checkout.package-info> is meta-annotated with @ApplicationModule in (package-info.java:0)
+- Class <example.shop.checkout.internal.package-info> is meta-annotated with @NamedInterface in (package-info.java:0)
 - Class <example.shop.newsevents.internal.News> does not implement org.jmolecules.ddd.types.ValueObject in (News.java:0) and Class <example.shop.newsevents.internal.News> does not implement org.jmolecules.event.types.DomainEvent in (News.java:0) and Class <example.shop.newsevents.internal.News> is not annotated with @DomainEvent in (News.java:0)
 - Cycle detected: Slice checkoutevents -> Slice paymentevents -> Slice checkoutevents
+- Class <example.shop.checkout.internal.Leak> is meta-annotated with @NamedInterface in (Leak.java:0)
 ```
 
 **The three rules** are in `verifyStructure` and in the structure test below.
 
 - *Only events in `example.shop.*events..`.* Every top-level class implements jMolecules' `DomainEvent` or `ValueObject`, or carries the `@DomainEvent` annotation. `ValueObject` is for top-level helper types of an event. The interfaces are the recommendation: jsonschema2pojo can set them with its schema keyword `javaInterfaces`, while an annotation needs an own annotator class (reading, `jsonschema2pojo-core` 1.3.3 with `javap`, 2026-12-16). The rule also covers sub-packages, so a slice named `newsevents` fails as soon as it has code (test 13).
 - *No class directly in `example.shop.*`, except in the events packages.* In ArchUnit, `*` stands for exactly one package level, so this covers the base package of every slice, also a new one. Modulith exposes a base package to all other slices; with this rule nothing in a slice is exposed by default.
-- *No `@ApplicationModule` and no `@NamedInterface` anywhere.* Either one would expose a slice's internals. In tests 11 and 12 payment also uses checkout's `Order`, and Modulith itself reports nothing: this rule's line is the only one. The layout needs no declaration, so the rule has no exception.
+- *No `@ApplicationModule` and no `@NamedInterface` anywhere, also not through an own annotation that carries one.* Either one would expose a slice's internals. Modulith also finds them as meta-annotations, so the rule uses ArchUnit's `beMetaAnnotatedWith`, which covers a direct annotation too; with `beAnnotatedWith`, test 15 passes the check (manual try, 2026-12-19). In tests 11, 12 and 15 payment also uses the exposed class, and Modulith itself reports nothing: this rule's line is the only one. The layout needs no declaration, so the rule has no exception.
 
-**Each part is needed** (manual tries, 2026-12-19, each in a copy): without `areTopLevelClasses()` test 6 fails on the nested enum `OrderCancelled$Reason`; without the `package-info` exception of the first rule, test 6 fails on `example.shop.checkoutevents.package-info`; without that of the second rule, tests 6 and 11 fail on the base package's `package-info`; without the events packages' exception of the second rule, every structure test fails, starting with `Class <example.shop.checkoutevents.OrderPlaced> does reside in a package 'example.shop.*'`; without `allowEmptyShould(true)` the application without events fails with "failed to check any classes".
+**Each part is needed** (manual tries, 2026-12-19, each in a copy): without the `ValueObject` alternative of the first rule, test 6 fails on the helper type `CancelledBy`; without the `@DomainEvent` annotation alternative, test 6 fails on the annotated event `OrderCancelled`; with `beAnnotatedWith` instead of `beMetaAnnotatedWith` in the third rule, test 15 raises no violation at all; without `areTopLevelClasses()` test 6 fails on the nested enum `OrderCancelled$Reason`; without the `package-info` exception of the first rule, test 6 fails on `example.shop.checkoutevents.package-info`; without that of the second rule, tests 6 and 11 fail on the base package's `package-info`; without the events packages' exception of the second rule, every structure test fails, starting with `Class <example.shop.checkoutevents.OrderPlaced> does reside in a package 'example.shop.*'`; without `allowEmptyShould(true)` the application without events fails with "failed to check any classes".
 
 **An event cannot carry a slice's internals** (manual try, 2026-12-19): an event in `checkoutevents` with a field of type `Order` failed with `Cycle detected: Slice checkout -> Slice checkoutevents -> Slice checkout` and `Module 'checkoutevents' depends on non-exposed type example.shop.checkout.internal.Order within module 'checkout'!`. In the events module it would not compile either, because `checkoutevents` does not depend on `checkout`.
 
@@ -95,7 +97,7 @@ That `verify()` is Modulith's own, without the three rules. A class in `paymente
 
 **The fence and `verify()` guard different things.** The fence holds only while no one adds `project(":checkout")` to payment's build; with that line, `PaymentCompileFenceTest` fails (manual try, 2026-12-17). `verify()` holds whatever the build says: the test-only classes of tests 2 and 3 compile in `app`, which sees all of checkout. Two events modules whose builds depend on each other fail in Gradle: `Circular dependency between the following tasks: :checkoutevents:compileJava ... :paymentevents:compileJava` (manual try, 2026-12-19).
 
-Own lines, with imports and blank lines: none per slice, and 13 once for the three rules and the call to `verify()`.
+Own code: nothing per slice, and once for the application the three rules and the call to `verify()`, 11 lines in `verifyStructure` without its signature and imports.
 
 ## Also tried
 
@@ -134,7 +136,8 @@ Use this layout: events in `example.shop.<slice>events` in a Gradle module of th
 > **2. Slices exchange only events.** A slice never calls another slice's code or reads its tables. It keeps its own copy of the data it needs, filled from the other slice's events. Two slices may listen to each other.
 >
 > How they are checked:
-> - The structure test runs Spring Modulith's `verify()` with three ArchUnit rules. It fails on any use of another slice's types or beans, on a cycle, also between events packages, on a class under `<root>.*events` that is neither an event (`DomainEvent`) nor a helper type (`ValueObject`), on a class directly in a slice's base package, and on `@ApplicationModule` or `@NamedInterface`.
+> - The structure test runs Spring Modulith's `verify()` with three ArchUnit rules. It fails on any use of another slice's types or beans, on a cycle, also between events packages, on a class under `<root>.*events` that is neither an event (`DomainEvent`) nor a helper type (`ValueObject`), on a class directly in a slice's base package, and on `@ApplicationModule` or `@NamedInterface`, also as a meta-annotation.
+> - The structure test runs in the application module, across all slices. A slice tested alone with `@ApplicationModuleTest` runs only Modulith's own `verify()`, without the three rules. A small shared test library that holds the rules could close this; it is not built here.
 > - A slice's build depends only on the events modules of other slices, so the compiler rejects the rest.
 > - Code review checks HTTP calls to another slice, SQL on another slice's tables, that an event is in its publisher's package, and that a `ValueObject` is an event's helper type.
 
@@ -143,6 +146,7 @@ Use this layout: events in `example.shop.<slice>events` in a Gradle module of th
 ```java
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import org.jmolecules.ddd.types.ValueObject;
 import org.jmolecules.event.types.DomainEvent;
@@ -163,12 +167,15 @@ class ModularityTest {
                 .allowEmptyShould(true);
         var nothingInBasePackages = noClasses().that().doNotHaveSimpleName("package-info")
                 .and().resideOutsideOfPackage("example.shop.*events").should().resideInAPackage("example.shop.*");
-        var noDeclarations = noClasses().should().beAnnotatedWith(ApplicationModule.class)
-                .orShould().beAnnotatedWith(NamedInterface.class);
-        ApplicationModules.of(ShopApplication.class).verify(VerificationOptions.defaults()
+        var noDeclarations = noClasses().should().beMetaAnnotatedWith(ApplicationModule.class)
+                .orShould().beMetaAnnotatedWith(NamedInterface.class);
+        var modules = ApplicationModules.of(ShopApplication.class);
+        assertThat(modules.stream().map(module -> module.getIdentifier().toString()))
+                .contains("checkout", "payment");
+        modules.verify(VerificationOptions.defaults()
                 .andAdditionalVerifications(onlyEventsInEventsPackages, nothingInBasePackages, noDeclarations));
     }
 }
 ```
 
-It lives in `app` and needs `spring-modulith-starter-test` and the two jMolecules libraries. It ran as printed, with a package line, in a copy of this spike (manual try, 2026-12-19); CI runs the same rules in `verifyStructure`.
+It lives in `app` and needs `spring-modulith-starter-test` and the two jMolecules libraries. The names `checkout` and `payment` stand for the application's own slices; the assertion keeps the test from passing when Modulith finds no slice at all. It ran as printed, with a package line, in a copy of this spike (manual try, 2026-12-19); CI runs the same rules in `verifyStructure`.
