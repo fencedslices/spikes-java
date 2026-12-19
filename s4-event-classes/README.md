@@ -50,7 +50,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 19 tests pass (`ImmutableEventsTest` 8, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-17). Nothing is `@Disabled`.
+All 19 tests pass (`ImmutableEventsTest` 8, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-19). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -188,7 +188,7 @@ ImmutableEventsTest > nobodyCanChangeAListOfAnEvent() FAILED
 
 **Limits:**
 
-- **The rule relies on the generated constructor starting with `super()`.** It puts the copies right after that first statement, before the field assignments. [S14's README](../s14-generated-code-changes/README.md#on-a-generator-upgrade-reading) says how that is guarded.
+- **The rule relies on the generated constructor starting with `super()`.** It puts the copies right after that first statement, before the field assignments. [S14's README](../s14-generated-code-changes/README.md#on-a-generator-upgrade-reading) says how that is guarded: by a schema whose first property is a list. S4 has no such schema, so S4's own tests would not notice if the copies landed one statement later; S14's tests would.
 - **Only plain lists are covered.** An object whose schema allows further properties gets a map and a public method that changes it; `"additionalProperties": false` prevents that. A list inside a list is copied on the outside only (reading, `List.copyOf`). A list that contains `null` is refused, also when an event is read back (reading, same). A schema array with `uniqueItems` becomes a `Set` and then needs `jackson-databind` to compile, so it fails the build here (**manual try**, 2026-12-17: `package tools.jackson.databind.annotation does not exist`).
 - **The test names the classes it checks.** A new event is not checked until someone adds it.
 - **The constructor takes values by position**, so two values of the same type can be swapped by mistake. No check here finds that.
