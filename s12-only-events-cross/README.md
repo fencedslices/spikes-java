@@ -6,7 +6,7 @@ Run on 2026-12-19 with the layout below. Earlier layouts, run from 2026-12-13 to
 
 Between slices only events cross. A slice never calls another slice's code and never reads its tables; it keeps its own copy of the data it needs, filled from the other slice's events. Can Spring Modulith and the Gradle module layout enforce the Java side of that rule, also when two slices listen to each other and when a slice is tested without the others?
 
-Terms. A *slice* is one Spring Modulith application module, such as `checkout`; its *base package* is `example.shop.<slice>`. Its *events module* is the Gradle subproject `<slice>events`, which holds its events in the package of the same name, `example.shop.<slice>events`; Modulith sees that package as a module of the same name too. The *fence* is the Gradle dependency rule: a slice depends on another slice's events module only, so the rest of that slice is not on its compile class path.
+Terms. A *slice* is one Spring Modulith application module, such as `checkout`; its *base package* is `example.shop.<slice>`. Its *events module* is the Gradle subproject `<slice>-events`, which holds its events in the package `example.shop.<slice>events`; Modulith sees that package as a module named `<slice>events`. A hyphen is allowed in a Gradle module name, not in a Java package name. The *fence* is the Gradle dependency rule: a slice depends on another slice's events module only, so the rest of that slice is not on its compile class path.
 
 ## Research it comes from
 
@@ -22,11 +22,13 @@ Blueprint issue: only events cross between slices, 2026-12-13, in the blueprint 
 
 | Subproject | Holds | Depends on |
 |---|---|---|
-| `checkoutevents` | `example.shop.checkoutevents.OrderPlaced` | jMolecules |
-| `paymentevents` | `example.shop.paymentevents.PaymentFailed` | jMolecules |
-| `checkout` | in `example.shop.checkout.internal`: `Checkout` publishes `OrderPlaced`, `PaymentFailedListener` listens to `PaymentFailed`, `Order` is a plain type | `checkoutevents`, `paymentevents` |
-| `payment` | in `example.shop.payment.internal`: `PaymentListener` listens to `OrderPlaced` and publishes `PaymentFailed` | `paymentevents`, `checkoutevents` |
+| `checkout-events` | `example.shop.checkoutevents.OrderPlaced` | jMolecules |
+| `payment-events` | `example.shop.paymentevents.PaymentFailed` | jMolecules |
+| `checkout` | in `example.shop.checkout.internal`: `Checkout` publishes `OrderPlaced`, `PaymentFailedListener` listens to `PaymentFailed`, `Order` is a plain type | `checkout-events`, `payment-events` |
+| `payment` | in `example.shop.payment.internal`: `PaymentListener` listens to `OrderPlaced` and publishes `PaymentFailed` | `payment-events`, `checkout-events` |
 | `app` | `ShopApplication` and the tests across slices | `checkout`, `payment` |
+
+The events get Gradle modules of their own because, if they lived in the slice modules, `checkout` and `payment` would depend on each other, which Gradle refuses as a circle, and each would see the other's internal code when compiling.
 
 The test-only classes under `app/src/test/java/example/shop/` are left out of the structure check unless a test names them.
 
@@ -87,7 +89,7 @@ package example.shop.checkout.internal does not exist
 
 **Each part is needed** (manual tries, 2026-12-19, each in a copy): without the `ValueObject` alternative of the first rule, test 6 fails on the helper type `CancelledBy`; without the `@DomainEvent` annotation alternative, test 6 fails on the annotated event `OrderCancelled`; with `beAnnotatedWith` instead of `beMetaAnnotatedWith` in the third rule, test 15 raises no violation at all; without `areTopLevelClasses()` test 6 fails on the nested enum `OrderCancelled$Reason`; without the `package-info` exception of the first rule, test 6 fails on `example.shop.checkoutevents.package-info`; without that of the second rule, tests 6 and 11 fail on the base package's `package-info`; without the events packages' exception of the second rule, every structure test fails, starting with `Class <example.shop.checkoutevents.OrderPlaced> does reside in a package 'example.shop.*'`; without `allowEmptyShould(true)` the application without events fails with "failed to check any classes".
 
-**An event cannot carry a slice's internals** (manual try, 2026-12-19): an event in `checkoutevents` with a field of type `Order` failed with `Cycle detected: Slice checkout -> Slice checkoutevents -> Slice checkout` and `Module 'checkoutevents' depends on non-exposed type example.shop.checkout.internal.Order within module 'checkout'!`. In the events module it would not compile either, because `checkoutevents` does not depend on `checkout`.
+**An event cannot carry a slice's internals** (manual try, 2026-12-19): an event in `checkoutevents` with a field of type `Order` failed with `Cycle detected: Slice checkout -> Slice checkoutevents -> Slice checkout` and `Module 'checkoutevents' depends on non-exposed type example.shop.checkout.internal.Order within module 'checkout'!`. In the events module it would not compile either, because `checkout-events` does not depend on `checkout`.
 
 **The running application** uses PostgreSQL from Testcontainers and Modulith's JDBC event registry. The registry holds one publication per event and listener and completes it after the listener has returned, so `EventFlowTest` reads both listeners and both statuses from `event_publication`. When checkout's listener throws, the same test fails, with that publication `FAILED` (manual try, 2026-12-17). The registry creates its own table here (`spring.modulith.events.jdbc.schema-initialization.enabled=true`), which is fine for a spike; an application with Flyway creates it in a migration, as in [S4](../s4-event-classes/).
 
@@ -95,7 +97,7 @@ package example.shop.checkout.internal does not exist
 
 That `verify()` is Modulith's own, without the three rules. A class in `paymentevents` that is not an event, used by payment, leaves `PaymentModuleTest` green; the structure test in `app` fails on it with `- Class <example.shop.paymentevents.PaymentGateway> does not implement org.jmolecules.ddd.types.ValueObject ...` (manual try, 2026-12-19).
 
-**The fence and `verify()` guard different things.** The fence holds only while no one adds `project(":checkout")` to payment's build; with that line, `PaymentCompileFenceTest` fails (manual try, 2026-12-17). `verify()` holds whatever the build says: the test-only classes of tests 2 and 3 compile in `app`, which sees all of checkout. Two events modules whose builds depend on each other fail in Gradle: `Circular dependency between the following tasks: :checkoutevents:compileJava ... :paymentevents:compileJava` (manual try, 2026-12-19).
+**The fence and `verify()` guard different things.** The fence holds only while no one adds `project(":checkout")` to payment's build; with that line, `PaymentCompileFenceTest` fails (manual try, 2026-12-17). `verify()` holds whatever the build says: the test-only classes of tests 2 and 3 compile in `app`, which sees all of checkout. Two events modules whose builds depend on each other fail in Gradle: `Circular dependency between the following tasks: :checkout-events:compileJava ... :payment-events:compileJava` (manual try, 2026-12-19).
 
 Own code: nothing per slice, and once for the application the three rules and the call to `verify()`, 11 lines in `verifyStructure` without its signature and imports.
 
@@ -127,11 +129,11 @@ On 2026-12-13, before these layouts: events in `example.shop.checkout.events` as
 
 ## Recommendation
 
-Use this layout: events in `example.shop.<slice>events` in a Gradle module of the same name, the structure test below, and builds that depend on other slices' events modules only. Nothing is declared, so nothing has to move with a slice but its own modules, and Modulith checks the events modules like any other, cycles included. The price is the naming rule: no slice name ends in "events".
+Use this layout: events in `example.shop.<slice>events` in a Gradle module `<slice>-events`, the structure test below, and builds that depend on other slices' events modules only. Nothing is declared, so nothing has to move with a slice but its own modules, and Modulith checks the events modules like any other, cycles included. The price is the naming rule: no slice name ends in "events".
 
 ### Text for the blueprint's RULES.md
 
-> **1. Events live with their publisher, beside the slice. Nothing in a slice is exposed.** The events of `checkout` are in `<root>.checkoutevents`, in checkout's Gradle module `checkoutevents`. That package holds only events and their helper types. No class sits directly in `<root>.checkout`; the code is in packages below it. No slice name ends in "events". Nothing declares `@ApplicationModule` or `@NamedInterface`.
+> **1. Events live with their publisher, beside the slice. Nothing in a slice is exposed.** The events of `checkout` are in `<root>.checkoutevents`, in checkout's Gradle module `checkout-events`. That package holds only events and their helper types. No class sits directly in `<root>.checkout`; the code is in packages below it. No slice name ends in "events". Nothing declares `@ApplicationModule` or `@NamedInterface`.
 >
 > **2. Slices exchange only events.** A slice never calls another slice's code or reads its tables. It keeps its own copy of the data it needs, filled from the other slice's events. Two slices may listen to each other.
 >

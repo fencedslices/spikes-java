@@ -1,7 +1,7 @@
 dependencies {
-    api(project(":paymentevents"))
+    api(project(":payment-events"))
     // Only checkout's events module: checkout's implementation is not on payment's compile class path.
-    implementation(project(":checkoutevents"))
+    implementation(project(":checkout-events"))
     implementation("org.springframework.modulith:spring-modulith-events-api") // @ApplicationModuleListener
 
     testImplementation("org.springframework.modulith:spring-modulith-starter-test") // @ApplicationModuleTest, Scenario
