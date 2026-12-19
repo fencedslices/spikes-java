@@ -12,6 +12,7 @@ json-schema-validator = { module = "com.networknt:json-schema-validator", versio
 asyncapi-specs = { module = "org.webjars.npm:asyncapi__specs", version.ref = "asyncapi-specs" }
 jmolecules-events = { module = "org.jmolecules:jmolecules-events", version.ref = "jmolecules" }
 jmolecules-ddd = { module = "org.jmolecules:jmolecules-ddd", version.ref = "jmolecules" }
+jsonschema2pojo-core = { module = "org.jsonschema2pojo:jsonschema2pojo-core", version.ref = "jsonschema2pojo" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
