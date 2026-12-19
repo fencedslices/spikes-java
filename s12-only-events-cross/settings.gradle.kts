@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { mavenCentral() }
 }
 
-include("checkout-api", "checkout", "payment", "app")
+include("checkout-events", "checkout", "payment-events", "payment", "app")

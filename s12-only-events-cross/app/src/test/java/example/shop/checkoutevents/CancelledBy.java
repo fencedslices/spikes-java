@@ -1,4 +1,4 @@
-package example.shop.checkout;
+package example.shop.checkoutevents;
 
 import org.jmolecules.ddd.types.ValueObject;
 
