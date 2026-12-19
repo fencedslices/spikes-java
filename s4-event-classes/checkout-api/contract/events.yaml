@@ -10,6 +10,11 @@ channels:
     messages:
       OrderPlaced:
         $ref: '#/components/messages/OrderPlaced'
+  orderCancelled:
+    address: checkout.order-cancelled
+    messages:
+      OrderCancelled:
+        $ref: '#/components/messages/OrderCancelled'
 operations:
   publishOrderPlaced:
     action: send
@@ -17,6 +22,12 @@ operations:
       $ref: '#/channels/orderPlaced'
     messages:
       - $ref: '#/channels/orderPlaced/messages/OrderPlaced'
+  publishOrderCancelled:
+    action: send
+    channel:
+      $ref: '#/channels/orderCancelled'
+    messages:
+      - $ref: '#/channels/orderCancelled/messages/OrderCancelled'
 components:
   messages:
     OrderPlaced:
@@ -24,3 +35,8 @@ components:
       title: Order placed
       payload:
         $ref: './schemas/order-placed.json'
+    OrderCancelled:
+      name: OrderCancelled
+      title: Order cancelled
+      payload:
+        $ref: './schemas/order-cancelled.json'

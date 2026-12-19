@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OrderCancelled",
+  "description": "An order was cancelled. Published by checkout.",
+  "type": "object",
+  "javaInterfaces": ["org.jmolecules.event.types.DomainEvent"],
+  "additionalProperties": false,
+  "required": ["orderId"],
+  "properties": {
+    "orderId": { "type": "string", "format": "uuid" },
+    "reason": { "type": "string", "enum": ["CUSTOMER", "PAYMENT_FAILED"] },
+    "cancelledBy": {
+      "type": "object",
+      "javaInterfaces": ["org.jmolecules.ddd.types.ValueObject"],
+      "additionalProperties": false,
+      "properties": { "name": { "type": "string" } }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "javaInterfaces": ["org.jmolecules.ddd.types.ValueObject"],
+        "additionalProperties": false,
+        "properties": { "sku": { "type": "string" } }
+      }
+    }
+  }
+}

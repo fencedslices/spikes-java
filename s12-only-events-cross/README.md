@@ -118,7 +118,7 @@ On 2026-12-13, before these layouts: events in `example.shop.checkout.events` as
 - HTTP calls to another slice and SQL on another slice's tables. To Modulith and ArchUnit both are only strings: review.
 - That a class sits with the right publisher: an event of checkout in `paymentevents`, or in an events package that names no slice, such as `example.shop.ordersevents` without a slice `orders`, passes. Nor that a `ValueObject` really is an event's helper type. All three: review.
 - The three rules in a slice tested alone; they run only in `app` (see above).
-- Generated event classes with these rules. S4 generates events, but without the jMolecules interfaces.
+- Generated event classes with these rules. [S4](../s4-event-classes/) now generates events that implement `DomainEvent` and helper types that implement `ValueObject`, through jsonschema2pojo's `javaInterfaces` (reading, its schemas, 2026-12-19), but these rules were not run on them.
 - Classes in the application's root package `example.shop`, which belong to no slice.
 - Checkout tested alone; only payment is. Nor that a slice works after a move into another application; payment alone shows only that its own class path is enough.
 - Failed listeners and resubmission: [S9](../s9-event-resubmission/).
