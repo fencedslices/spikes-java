@@ -15,7 +15,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Payment's compile class path holds checkout's API module, not checkout's implementation module. */
+/** Payment's compile class path holds checkout's events module, not checkout's implementation module. */
 class PaymentCompileFenceTest {
 
     private final String classpath = Objects.requireNonNull(System.getProperty("slice.compile.classpath"),

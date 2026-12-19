@@ -6,7 +6,7 @@ Run on 2026-12-19 with the layout below. Earlier layouts, run from 2026-12-13 to
 
 Between slices only events cross. A slice never calls another slice's code and never reads its tables; it keeps its own copy of the data it needs, filled from the other slice's events. Can Spring Modulith and the Gradle module layout enforce the Java side of that rule, also when two slices listen to each other and when a slice is tested without the others?
 
-Terms. A *slice* is one Spring Modulith application module, such as `checkout`; its *base package* is `example.shop.<slice>`. Its *API module* is the Gradle subproject `<slice>-api`, which holds its events. The *fence* is the Gradle dependency rule: a slice depends on another slice's API module only, so the rest of that slice is not on its compile class path.
+Terms. A *slice* is one Spring Modulith application module, such as `checkout`; its *base package* is `example.shop.<slice>`. Its *events module* is the Gradle subproject `<slice>events`, which holds its events in the package of the same name, `example.shop.<slice>events`; Modulith sees that package as a module of the same name too. The *fence* is the Gradle dependency rule: a slice depends on another slice's events module only, so the rest of that slice is not on its compile class path.
 
 ## Research it comes from
 
@@ -22,10 +22,10 @@ Blueprint issue: only events cross between slices, 2026-12-13, in the blueprint 
 
 | Subproject | Holds | Depends on |
 |---|---|---|
-| `checkout-api` | `example.shop.checkoutevents.OrderPlaced` | jMolecules |
-| `payment-api` | `example.shop.paymentevents.PaymentFailed` | jMolecules |
-| `checkout` | in `example.shop.checkout.internal`: `Checkout` publishes `OrderPlaced`, `PaymentFailedListener` listens to `PaymentFailed`, `Order` is a plain type | `checkout-api`, `payment-api` |
-| `payment` | in `example.shop.payment.internal`: `PaymentListener` listens to `OrderPlaced` and publishes `PaymentFailed` | `payment-api`, `checkout-api` |
+| `checkoutevents` | `example.shop.checkoutevents.OrderPlaced` | jMolecules |
+| `paymentevents` | `example.shop.paymentevents.PaymentFailed` | jMolecules |
+| `checkout` | in `example.shop.checkout.internal`: `Checkout` publishes `OrderPlaced`, `PaymentFailedListener` listens to `PaymentFailed`, `Order` is a plain type | `checkoutevents`, `paymentevents` |
+| `payment` | in `example.shop.payment.internal`: `PaymentListener` listens to `OrderPlaced` and publishes `PaymentFailed` | `paymentevents`, `checkoutevents` |
 | `app` | `ShopApplication` and the tests across slices | `checkout`, `payment` |
 
 The test-only classes under `app/src/test/java/example/shop/` are left out of the structure check unless a test names them.
@@ -85,7 +85,7 @@ package example.shop.checkout.internal does not exist
 
 **Each part is needed** (manual tries, 2026-12-19, each in a copy): without `areTopLevelClasses()` test 6 fails on the nested enum `OrderCancelled$Reason`; without the `package-info` exception of the first rule, test 6 fails on `example.shop.checkoutevents.package-info`; without that of the second rule, tests 6 and 11 fail on the base package's `package-info`; without the events packages' exception of the second rule, every structure test fails, starting with `Class <example.shop.checkoutevents.OrderPlaced> does reside in a package 'example.shop.*'`; without `allowEmptyShould(true)` the application without events fails with "failed to check any classes".
 
-**An event cannot carry a slice's internals** (manual try, 2026-12-19): an event in `checkoutevents` with a field of type `Order` failed with `Cycle detected: Slice checkout -> Slice checkoutevents -> Slice checkout` and `Module 'checkoutevents' depends on non-exposed type example.shop.checkout.internal.Order within module 'checkout'!`. In the API module it would not compile either, because `checkout-api` does not depend on `checkout`.
+**An event cannot carry a slice's internals** (manual try, 2026-12-19): an event in `checkoutevents` with a field of type `Order` failed with `Cycle detected: Slice checkout -> Slice checkoutevents -> Slice checkout` and `Module 'checkoutevents' depends on non-exposed type example.shop.checkout.internal.Order within module 'checkout'!`. In the events module it would not compile either, because `checkoutevents` does not depend on `checkout`.
 
 **The running application** uses PostgreSQL from Testcontainers and Modulith's JDBC event registry. The registry holds one publication per event and listener and completes it after the listener has returned, so `EventFlowTest` reads both listeners and both statuses from `event_publication`. When checkout's listener throws, the same test fails, with that publication `FAILED` (manual try, 2026-12-17). The registry creates its own table here (`spring.modulith.events.jdbc.schema-initialization.enabled=true`), which is fine for a spike; an application with Flyway creates it in a migration, as in [S4](../s4-event-classes/).
 
@@ -93,7 +93,7 @@ package example.shop.checkout.internal does not exist
 
 That `verify()` is Modulith's own, without the three rules. A class in `paymentevents` that is not an event, used by payment, leaves `PaymentModuleTest` green; the structure test in `app` fails on it with `- Class <example.shop.paymentevents.PaymentGateway> does not implement org.jmolecules.ddd.types.ValueObject ...` (manual try, 2026-12-19).
 
-**The fence and `verify()` guard different things.** The fence holds only while no one adds `project(":checkout")` to payment's build; with that line, `PaymentCompileFenceTest` fails (manual try, 2026-12-17). `verify()` holds whatever the build says: the test-only classes of tests 2 and 3 compile in `app`, which sees all of checkout. Two API modules that depend on each other fail in Gradle: `Circular dependency between the following tasks: :checkout-api:compileJava ... :payment-api:compileJava` (manual try, 2026-12-17).
+**The fence and `verify()` guard different things.** The fence holds only while no one adds `project(":checkout")` to payment's build; with that line, `PaymentCompileFenceTest` fails (manual try, 2026-12-17). `verify()` holds whatever the build says: the test-only classes of tests 2 and 3 compile in `app`, which sees all of checkout. Two events modules whose builds depend on each other fail in Gradle: `Circular dependency between the following tasks: :checkoutevents:compileJava ... :paymentevents:compileJava` (manual try, 2026-12-19).
 
 Own lines, with imports and blank lines: none per slice, and 13 once for the three rules and the call to `verify()`.
 
@@ -108,8 +108,8 @@ Manual tries on 2026-12-17, each in a copy of this spike with both slices listen
 | The same, with `@Modulithic(additionalPackages = "example.shop.events")` on the application class | The same message |
 | `@ApplicationModule` without `OPEN` on each `example.shop.events.<slice>` | `Invalid sub-module reference from module 'payment' to module 'events.checkout' (via e.s.p.internal.PaymentListener -> e.s.e.c.OrderPlaced)!` |
 | `@ApplicationModule(type = OPEN)` once on `example.shop.events`, in `app` | `verify()` passes for the whole application. Payment tested alone fails, because the declaration is not on its class path: `Module 'payment' depends on non-exposed type example.shop.events.checkout.OrderPlaced within module 'events'!` |
-| The same single declaration in a small Gradle module that both API modules depend on | Payment tested alone passes. Not chosen: a slice must take that module along when it moves, and Modulith sees one module `events`, so it shows that a slice uses events but not whose. |
-| `@ApplicationModule(type = OPEN)` on each `example.shop.events.<slice>`, in its API module (the previous head of this spike, with the same tests in CI) | Works, and Modulith shows whose events a slice uses. Not chosen: it costs one `package-info.java` per slice that publishes, and a forgotten one fails with `Module 'payment' depends on non-exposed type example.shop.events.payment.PaymentFailed within module 'events'!`. `OPEN` also switches checks off: in Modulith 2.2.0 a use of an open module is not checked for exposure or nesting, and an open module is left out of the cycle check (reading, `ApplicationModule$QualifiedDependency` and `ApplicationModulesSliceAssignment` with `javap`). |
+| The same single declaration in a small Gradle module that both events modules depend on | Payment tested alone passes. Not chosen: a slice must take that module along when it moves, and Modulith sees one module `events`, so it shows that a slice uses events but not whose. |
+| `@ApplicationModule(type = OPEN)` on each `example.shop.events.<slice>`, in its own Gradle module (the previous head of this spike, with the same tests in CI) | Works, and Modulith shows whose events a slice uses. Not chosen: it costs one `package-info.java` per slice that publishes, and a forgotten one fails with `Module 'payment' depends on non-exposed type example.shop.events.payment.PaymentFailed within module 'events'!`. `OPEN` also switches checks off: in Modulith 2.2.0 a use of an open module is not checked for exposure or nesting, and an open module is left out of the cycle check (reading, `ApplicationModule$QualifiedDependency` and `ApplicationModulesSliceAssignment` with `javap`). |
 
 On 2026-12-13, before these layouts: events in `example.shop.checkout.events` as a named interface, with `allowedDependencies` declared per slice. It worked, but a slice that declared nothing was not restricted, so it needed an own check that every slice declares its dependencies.
 
@@ -125,17 +125,17 @@ On 2026-12-13, before these layouts: events in `example.shop.checkout.events` as
 
 ## Recommendation
 
-Use this layout: events in `example.shop.<slice>events` in the slice's API module, the structure test below, and builds that depend on other slices' API modules only. Nothing is declared, so nothing has to move with a slice but its own modules, and Modulith checks the events modules like any other, cycles included. The price is the naming rule: no slice name ends in "events".
+Use this layout: events in `example.shop.<slice>events` in a Gradle module of the same name, the structure test below, and builds that depend on other slices' events modules only. Nothing is declared, so nothing has to move with a slice but its own modules, and Modulith checks the events modules like any other, cycles included. The price is the naming rule: no slice name ends in "events".
 
 ### Text for the blueprint's RULES.md
 
-> **1. Events live with their publisher, beside the slice. Nothing in a slice is exposed.** The events of `checkout` are in `<root>.checkoutevents`, in checkout's API module. That package holds only events and their helper types. No class sits directly in `<root>.checkout`; the code is in packages below it. No slice name ends in "events". Nothing declares `@ApplicationModule` or `@NamedInterface`.
+> **1. Events live with their publisher, beside the slice. Nothing in a slice is exposed.** The events of `checkout` are in `<root>.checkoutevents`, in checkout's Gradle module `checkoutevents`. That package holds only events and their helper types. No class sits directly in `<root>.checkout`; the code is in packages below it. No slice name ends in "events". Nothing declares `@ApplicationModule` or `@NamedInterface`.
 >
 > **2. Slices exchange only events.** A slice never calls another slice's code or reads its tables. It keeps its own copy of the data it needs, filled from the other slice's events. Two slices may listen to each other.
 >
 > How they are checked:
 > - The structure test runs Spring Modulith's `verify()` with three ArchUnit rules. It fails on any use of another slice's types or beans, on a cycle, also between events packages, on a class under `<root>.*events` that is neither an event (`DomainEvent`) nor a helper type (`ValueObject`), on a class directly in a slice's base package, and on `@ApplicationModule` or `@NamedInterface`.
-> - A slice's build depends only on the API modules of other slices, so the compiler rejects the rest.
+> - A slice's build depends only on the events modules of other slices, so the compiler rejects the rest.
 > - Code review checks HTTP calls to another slice, SQL on another slice's tables, that an event is in its publisher's package, and that a `ValueObject` is an event's helper type.
 
 ### The structure test for the blueprint
