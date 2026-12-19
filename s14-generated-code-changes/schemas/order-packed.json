@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OrderPacked",
+  "description": "An order was packed. Published by checkout.",
+  "type": "object",
+  "javaInterfaces": ["org.jmolecules.event.types.DomainEvent"],
+  "additionalProperties": false,
+  "required": ["orderId"],
+  "properties": {
+    "orderId": { "type": "string", "format": "uuid" },
+    "skus": { "type": "array", "items": { "type": "string" } },
+    "skusBackordered": { "type": "array", "items": { "type": "string" } },
+    "boxes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "javaInterfaces": ["org.jmolecules.ddd.types.ValueObject"],
+        "additionalProperties": false,
+        "properties": {
+          "skus": { "type": "array", "items": { "type": "string" } },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "parcels": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } }
+  }
+}
