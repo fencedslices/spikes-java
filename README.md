@@ -16,7 +16,12 @@ Small, separate tries of one option each, made before the option goes into the F
 - Each review checks the spike's `README.md` against its code, so the two do not drift apart.
 - After a rebase or move, the pull request body names the final head that was reviewed.
 - Code comments say in plain words what the code does or guards, and only when needed. They never refer to a spike's question numbers, research notes or reviews; the spike's `README.md` maps each question to its test.
+- A spike that compares options judges each by whether the goal is reached, not by whether it works like the other. Its questions name the goal, never one option's way of reaching it, and each option is used the way its own documentation means it to be used.
+- The licence of every tool is checked, and of everything each tool needs to run: the resolved dependencies and their published licences, not only the tool's own page. Each licence is written into the spike's `README.md` as its source states it.
+- Nothing is run that sends data to anyone. Before a tool's first run its documentation and source are looked at for usage reporting. What reports is switched off first, or not run, and the README says so.
 - A spike is as small as the question allows. It is not blueprint code. The blueprint is written from the spike's result.
+- Every answered spike ends with a section **Taking it over**, written as instructions, not as a report: which libraries or tools in which versions, the few lines of setup, a minimal example (a link to the spike's own code is enough), the traps found, and what the answer does not cover. A spike without it is not finished.
+- The list of spikes below says for each answered spike where its answer lives in the blueprint: the page or the code that carries it, and the check that holds it.
 - Spikes are kept after they are answered. When a newer version of a library or plugin comes out, re-running the spike shows whether the answer changes, and whether a better way can replace an older one.
 
 ## Running a spike
