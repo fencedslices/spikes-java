@@ -131,3 +131,56 @@ In the second run the guard printed the notice, the guarded action step was `ski
 
 - With `review: false` and only `contents: read`, the action posted no comment on the pull request. **Manual try** (2026-12-05, on the pull request that added this spike in the earlier private copy; the workflow has no write permission, so it cannot comment). Its `##[error]` lines still appear as check-run annotations with level `failure`.
 - A compatible change shows no message in the log; success shows as a green step. The action's `breaking` output still says `No breaking changes`, which the compatible job checks.
+
+## Licences
+
+As each source states it, checked on 2026-12-22 at the versions above:
+
+- `oasdiff/oasdiff-action` v0.2.4: Apache License 2.0 (`LICENSE` at the pinned commit).
+- oasdiff v1.42.0, the program in the `tufin/oasdiff:v1.42.0` image: Apache License 2.0 (`LICENSE` at tag `v1.42.0`).
+- The 33 Go modules in oasdiff's `go.mod` at `v1.42.0`, direct and indirect, some used only by its tests: each is under MIT, Apache License 2.0 or BSD 3-Clause, as its own `LICENSE` states. `go.yaml.in/yaml/v3` is under both MIT and Apache License 2.0.
+- The image: oasdiff's `Dockerfile` builds it on `alpine:3` and adds `git`; the action's `Dockerfile` adds `curl` and `jq`. Alpine's package files state `git` GPL-2.0-only, `curl` curl, `jq` MIT, and for the base `busybox` GPL-2.0-only and `musl` MIT. They run as separate programs inside CI, and nothing is distributed. The other Alpine base packages are not listed one by one.
+
+## What sends data
+
+Looked at in the action's `breaking/entrypoint.sh` at the pinned commit and in oasdiff's source at `v1.42.0`, on 2026-12-22:
+
+- With `review` at its default, `true`, the action runs oasdiff with `--open`, which encrypts the comparison and uploads it to oasdiff.com. The action then posts the link as a pull-request comment and sends oasdiff.com one event saying how the link was delivered.
+- With `oasdiff-token` set, the action uploads a review to oasdiff.com instead.
+- oasdiff itself makes a network call only for `--open`.
+
+Every call in this spike sets `review: false` and no `oasdiff-token`, so none of this runs. Building the action's image downloads the base image and the Alpine packages; it sends nothing.
+
+## Taking it over
+
+**Tools.** `oasdiff/oasdiff-action/breaking` v0.2.4, pinned by commit `4f50425ca28af94d3ece0bd23d5a59bc321eacd8`; its image is built on `tufin/oasdiff:v1.42.0`. `actions/checkout` v7.0.1. Nothing to install: the action is a Docker container action, so it runs on a GitHub-hosted Linux runner.
+
+**Setup.**
+
+1. Give the workflow `permissions: contents: read` and nothing more.
+2. Check out at the default depth. Do not set `fetch-depth: 0`: a shallow fetch of the base branch tip is all the git-ref form needs.
+3. Run the guard, then the action with `base: origin/<base branch>:<path>`, `revision: HEAD:<path>`, `fail-on: ERR` and `review: false`.
+
+Copy the steps from [What a blueprint workflow should do](#3-what-happens-when-the-base-file-does-not-exist-on-the-base-branch-the-step-fails). The job `git-refs` in [the spike's workflow](../.github/workflows/s5-oasdiff.yml) runs them as they are. For a minimal contract and a break, use [`base.yaml`](base.yaml) and [`breaking.yaml`](breaking.yaml).
+
+**Traps.**
+
+- `review` defaults to `true`, which uploads the specs and sends an event (see [What sends data](#what-sends-data)). Set `review: false` on every call and leave `oasdiff-token` unset.
+- A contract that is not on the base branch yet fails the step, the same outcome as a real break. Use the guard. Never use `continue-on-error` to get past it: real breaks would pass too.
+- A base branch that was not fetched must fail the guard, not skip the check.
+- Pass the base branch name in through `env`, never as `${{ }}` inside a `run` script.
+- A spec that fails to load also fails the step, but reports nothing. To tell the two apart, check the `breaking` output (the summary line only) or the full report from `output-to-file`.
+- oasdiff follows a `$ref` into a shared schema in the same file, so a change to that schema is reported on every operation that uses it. A `$ref` to another file is refused: the action passes `--allow-external-refs=false` by default.
+- In a pull request, `HEAD` is the merge commit GitHub creates, so the contract is compared with the merged result.
+- A compatible change prints nothing. A green step is the only sign.
+- The action builds its image in every job, in 3 to 6 seconds. The image is pulled by tag (`tufin/oasdiff:v1.42.0`, on `alpine:3`), not by digest, so its contents can change under the same pinned commit.
+
+**Not covered.**
+
+- A contract split over several files, and `allow-external-refs: true`.
+- `fail-on: WARN`, `err-ignore`, `warn-ignore` and the deprecation settings.
+- Several contracts in one job, and composed mode.
+- AsyncAPI documents and event schemas: oasdiff reads OpenAPI only.
+- Runners other than GitHub-hosted Linux.
+- Breaks other than the ones tried: a removed required response property, a request property made required, and a type change in a 3.1 type array.
+- Parser warnings: no step fails on one; they were checked by reading the logs.
