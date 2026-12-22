@@ -8,7 +8,7 @@ Do event classes generated from a contract work as Spring Modulith events across
 
 ## Research it comes from
 
-Blueprint research notes dated 2026-12-05, in the blueprint repository (private for now) under `docs/research/`:
+Blueprint research notes dated 2026-12-05, in the blueprint repository under `docs/research/`:
 
 - `r2-event-class-generation.md`: generate from the JSON Schema of each payload with jsonschema2pojo 1.3.3 (`annotationStyle = jackson3`). Open: whether it runs on Gradle 9.9.3 with the configuration cache; whether mutable classes are acceptable.
 - `r5-contract-compatibility.md`: no mature JVM checker for event contracts; add a JUnit test that reads committed sample JSON into the current class.

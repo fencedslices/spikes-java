@@ -23,7 +23,7 @@ Sub-questions, from research note R9:
 
 ## Research it comes from
 
-R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", `docs/research/r9-acceptance-and-data-tests.md` in the blueprint repository (private for now), researched 2026-12-05. The layout and the shared PostgreSQL come from S8 (`s8-slice-starts-alone`).
+R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", `docs/research/r9-acceptance-and-data-tests.md` in the blueprint repository, researched 2026-12-05. The layout and the shared PostgreSQL come from S8 (`s8-slice-starts-alone`).
 
 ## Layout
 

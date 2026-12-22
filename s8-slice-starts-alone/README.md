@@ -18,7 +18,7 @@ Sub-questions:
 
 ## Research it comes from
 
-R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository (private for now), researched 2026-12-05. It builds on S7 (research R9).
+R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository, researched 2026-12-05. It builds on S7 (research R9).
 
 ## Layout
 
