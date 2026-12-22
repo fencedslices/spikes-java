@@ -32,7 +32,7 @@ Each job ends with a step that checks what oasdiff reported. The action's `break
 
 ## Results
 
-Run on 2026-12-05 on GitHub-hosted `ubuntu-latest` (Ubuntu 26.04), twice: a first run, and a run with the guard. Both ran in the earlier private copy of this repository, so their logs are not public. The workflow runs again on every pull request that touches it, and weekly.
+Run on 2026-12-05 on GitHub-hosted `ubuntu-latest` (Ubuntu 26.04), twice: a first run, and a run with the guard. Their logs are not linked here. The workflow runs again on every pull request that touches it, and weekly.
 
 All three jobs passed in both runs, so each case behaved as expected.
 
@@ -129,7 +129,7 @@ In the second run the guard printed the notice, the guarded action step was `ski
 
 ## Other observations
 
-- With `review: false` and only `contents: read`, the action posted no comment on the pull request. **Manual try** (2026-12-05, on the pull request that added this spike in the earlier private copy; the workflow has no write permission, so it cannot comment). Its `##[error]` lines still appear as check-run annotations with level `failure`.
+- With `review: false` and only `contents: read`, the action posted no comment on the pull request. **Manual try** (2026-12-05, on the pull request that added this spike; the workflow has no write permission, so it cannot comment). Its `##[error]` lines still appear as check-run annotations with level `failure`.
 - A compatible change shows no message in the log; success shows as a green step. The action's `breaking` output still says `No breaking changes`, which the compatible job checks.
 
 ## Licences
