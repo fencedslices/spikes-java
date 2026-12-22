@@ -15,7 +15,7 @@ Sub-questions:
 
 ## Where it comes from
 
-The blueprint's research note R3, `docs/research/r3-migrations-and-modules.md` in the blueprint repository (private for now), part R3a "per-slice migrations" and its "Open: only a try can tell" list. Research dated 2026-12-05.
+The blueprint's research note R3, `docs/research/r3-migrations-and-modules.md` in the blueprint repository, part R3a "per-slice migrations" and its "Open: only a try can tell" list. Research dated 2026-12-05.
 
 ## Run on
 

@@ -2,7 +2,7 @@
 
 **Question.** Does contract-first HTTP work on Spring Boot 4.2? A hand-written OpenAPI file generates the server interface and models, a hand-written controller implements the interface, and Swagger UI shows the committed file.
 
-**Research it comes from.** The blueprint repository (private for now), `docs/research/r1-openapi-generation.md` (R1: Spring server interfaces and models from OpenAPI) and `docs/research/r4-swagger-ui.md` (R4: Swagger UI serving the committed contract), both researched on 2026-12-05. This spike tries their "Open: only a try can tell" points.
+**Research it comes from.** The blueprint repository, `docs/research/r1-openapi-generation.md` (R1: Spring server interfaces and models from OpenAPI) and `docs/research/r4-swagger-ui.md` (R4: Swagger UI serving the committed contract), both researched on 2026-12-05. This spike tries their "Open: only a try can tell" points.
 
 **Run on** 2026-12-05, macOS, OpenJDK 25.0.2, Gradle 9.9.3 (shared wrapper). Re-run on 2026-12-07 after review, adding the browser check in 6, the output in 7 and an HTTP test.
 
