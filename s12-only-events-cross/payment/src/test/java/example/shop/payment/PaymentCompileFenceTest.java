@@ -15,18 +15,18 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Payment's compile class path holds checkout's API module, not checkout's implementation module. */
+/** Payment's compile class path holds checkout's events module, not checkout's implementation module. */
 class PaymentCompileFenceTest {
 
-    private final String classpath = Objects.requireNonNull(System.getProperty("payment.compile.classpath"),
-            "payment.compile.classpath is set by payment's build");
+    private final String classpath = Objects.requireNonNull(System.getProperty("slice.compile.classpath"),
+            "slice.compile.classpath is set by the build");
 
     @TempDir
     Path dir;
 
     @Test
     void checkoutsEventCompilesButCheckoutsBeanDoesNot() throws Exception {
-        assertThat(compile("UsesEvent", "import example.shop.checkout.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
+        assertThat(compile("UsesEvent", "import example.shop.checkoutevents.OrderPlaced; class UsesEvent { OrderPlaced event; }"))
                 .isEmpty();
         assertThat(compile("UsesCheckout", "import example.shop.checkout.internal.Checkout; class UsesCheckout { Checkout checkout; }"))
                 .contains("package example.shop.checkout.internal does not exist");

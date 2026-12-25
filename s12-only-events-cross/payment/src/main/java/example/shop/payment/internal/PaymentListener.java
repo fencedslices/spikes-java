@@ -1,14 +1,23 @@
 package example.shop.payment.internal;
 
-import example.shop.checkout.OrderPlaced;
+import example.shop.checkoutevents.OrderPlaced;
+import example.shop.paymentevents.PaymentFailed;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
-/** Where payment would fill its own copy from checkout's events. */
+/** Answers every order with a failed payment. */
 @Component
 class PaymentListener {
 
+    private final ApplicationEventPublisher events;
+
+    PaymentListener(ApplicationEventPublisher events) {
+        this.events = events;
+    }
+
     @ApplicationModuleListener
     void on(OrderPlaced event) {
+        events.publishEvent(new PaymentFailed(event.orderId()));
     }
 }
