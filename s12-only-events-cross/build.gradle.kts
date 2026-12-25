@@ -22,5 +22,9 @@ subprojects {
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
         testLogging { events("passed", "skipped", "failed") }
+        // The compile fence tests compile probe classes against their own slice's compile class path.
+        val compileClasspath = project.extensions.getByType<SourceSetContainer>()["main"].compileClasspath
+        inputs.files(compileClasspath).withPropertyName("sliceCompileClasspath")
+        jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dslice.compile.classpath=" + compileClasspath.asPath) })
     }
 }
