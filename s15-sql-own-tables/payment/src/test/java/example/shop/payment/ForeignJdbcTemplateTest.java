@@ -8,7 +8,7 @@ import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** A JdbcTemplate call is not recorded: it fails when a test runs it, because the table is not there. */
+/** A JdbcTemplate call outside a repository is not recorded: it fails when a test runs it, because the table is not there. */
 @DataJdbcTest
 class ForeignJdbcTemplateTest {
 

@@ -15,7 +15,7 @@ No research note. Spike `s12-only-events-cross` found that neither Spring Moduli
 ## How it works
 
 1. A slice's data test database holds the shared `event_publication` table and the slice's own tables, made by the slice's own migrations. Another slice's table does not exist there.
-2. The shared helper `RepositoryStatements` is imported into a `@DataJdbcTest`. It puts a stand-in in front of the `NamedParameterJdbcTemplate` (and the `JdbcTemplate` under it) that records SQL instead of running it.
+2. The shared helper `RepositoryStatements` is imported into a `@DataJdbcTest`. It puts a stand-in in front of the `NamedParameterJdbcTemplate` and the `JdbcTemplate` that records SQL instead of running it.
 3. It calls every method of every repository once with placeholder arguments: CRUD methods, derived queries, `@Query` and `@Modifying @Query`.
 4. PostgreSQL prepares each recorded statement, without running it. A statement on a table that is not there fails with `relation "…" does not exist`.
 
@@ -98,13 +98,7 @@ These tests show that the statements are recorded and prepared. They do not run 
 
 ### Starting the slice alone does not find a foreign table
 
-**Manual try**, 2026-12-26. A record mapped with `@Table("checkout_order")` and a `CrudRepository` for it were added to payment's main code, and payment was started alone:
-
-```
-./gradlew --project-dir s15-sql-own-tables :payment:runAlone --args='--spring.modulith.moments.enabled=false --spring.task.execution.pool.keep-alive=1s'
-```
-
-Spring Data found both repositories, the two migrations ran, the log said `Started TestPaymentApplication` and the exit code was 0. Spring Data JDBC does not compare its classes with the database at start-up, so the statement check is needed. The two classes were removed again. It stays manual because the classes would have to sit in payment's main code, where they break `PaymentStatementsTest`.
+**Manual try**, 2026-12-26: with a record mapped with `@Table("checkout_order")` and a `CrudRepository` for it added to payment's main code, `TestPaymentApplication`, started alone through a temporary `JavaExec` task on the test class path, ran both migrations, logged `Started TestPaymentApplication` and exited with code 0, because Spring Data JDBC does not compare its classes with the database at start-up.
 
 ## What still escapes
 
@@ -118,12 +112,12 @@ Spring Data found both repositories, the two migrations ran, the log said `Start
 
 - **One false alarm.** `WHERE :currency IS NULL OR currency = :currency` fails the check with `could not determine data type of parameter $1`, because the parameter is prepared without a type. `WHERE CAST(:currency AS text) IS NULL OR …` passes (**manual try**, 2026-12-26).
 - **Parameter types.** The helper makes placeholders for `long`, `int`, `String`, `List`, `Iterable` and records. A repository with any other type, such as `boolean`, `BigDecimal`, `Set`, `UUID`, an enum, `Instant`, `Pageable` or a class that is not a record, fails the check until the helper gets a placeholder for it.
-- **Hand-written repository methods.** One that uses the `JdbcTemplate` bean is not recorded: its SQL runs during the check, and the check fails with `no statement recorded` (`UncheckedMethodsTest`).
+- **`batchUpdate`.** A hand-written repository method that calls it with a `List` or a setter is expected to fail the check (read from the code, not tried).
 - **Not tried:** projections, Query by Example, streams, `@Version`, sequences.
 
 ## Own code
 
-Non-blank lines: the helper `RepositoryStatements` 189 (with comments and imports); the slices' classes and migrations 75; the build files and settings 107. Each slice needs one test of about ten lines.
+Non-blank lines: the helper `RepositoryStatements` 190 (with comments and imports); the slices' classes and migrations 75; the build files and settings 97. Each slice needs one test of about ten lines.
 
 ## Recommendation
 

@@ -46,6 +46,8 @@ class UncheckedMethodsTest {
 
         List<String> currencies();
 
+        String title();
+
         void copyLatest();
     }
 
@@ -59,10 +61,15 @@ class UncheckedMethodsTest {
             this.named = named;
         }
 
-        // The plain JdbcTemplate bean is not recorded: this statement runs, and the check sees none.
+        // Recorded through the plain JdbcTemplate bean too, so the check does not name this method.
         @Override
         public List<String> currencies() {
             return plain.queryForList("SELECT currency FROM payment_charge", String.class);
+        }
+
+        @Override
+        public String title() {
+            return "Charges"; // no SQL at all
         }
 
         // The stand-in returns no value, so the second statement is never made.
@@ -89,7 +96,7 @@ class UncheckedMethodsTest {
                 .isInstanceOf(AssertionError.class)
                 .hasMessage("""
                         PaymentReports.copyLatest: could not record its statements: java.lang.NullPointerException: no charge
-                        PaymentReports.currencies: no statement recorded""");
+                        PaymentReports.title: no statement recorded""");
     }
 
     @Test

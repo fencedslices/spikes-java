@@ -25,6 +25,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
 import org.springframework.data.repository.Repository;
 import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterUtils;
 
@@ -45,10 +46,10 @@ public class RepositoryStatements implements BeanPostProcessor {
     /** The stand-in's answer for a single value: null, or zero or false where the method returns a primitive. */
     private Object single;
 
-    /** Puts the recording stand-in in front of the JDBC template that the repositories use. */
+    /** Puts the recording stand-in in front of both JDBC templates. */
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
-        return bean instanceof NamedParameterJdbcTemplate ? standIn(bean) : bean;
+        return bean instanceof NamedParameterJdbcTemplate || bean instanceof JdbcTemplate ? standIn(bean) : bean;
     }
 
     private Object standIn(Object template) {

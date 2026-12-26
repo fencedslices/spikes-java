@@ -5,7 +5,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** One PostgreSQL per application context, for the slices' tests and for starting a slice alone. Outside example.shop, so no component scan finds it; it comes in through @Import. */
+/** One PostgreSQL per application context, for the slices' tests. Outside example.shop, so no component scan finds it; it comes in through @Import. */
 @Configuration(proxyBeanMethods = false)
 public class TestDatabase {
 
