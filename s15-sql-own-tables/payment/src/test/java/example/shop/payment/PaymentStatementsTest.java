@@ -26,7 +26,10 @@ class PaymentStatementsTest {
         assertThat(checked).extracting(RepositoryStatements.Statement::method).contains(
                 "ChargeRepository.save", "ChargeRepository.findById", "ChargeRepository.deleteById",
                 "ChargeRepository.findByOrderIdAndAmountCurrency", "ChargeRepository.ordersChargedAtLeast",
-                "ChargeRepository.chargeOnce");
+                "ChargeRepository.chargeOnce",
+                // Methods that return a primitive long or boolean.
+                "ChargeRepository.countByOrderId", "ChargeRepository.existsByOrderId",
+                "ChargeRepository.chargesIn", "ChargeRepository.isUsed");
         // The embedded value is written to columns of the charge's own table.
         assertThat(checked).extracting(RepositoryStatements.Statement::sql)
                 .anyMatch(sql -> sql.startsWith("UPDATE \"payment_charge\"") && sql.contains("\"currency\" = :currency"));

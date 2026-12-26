@@ -35,9 +35,9 @@ class PaymentStatementsTest {
 }
 ```
 
-The check also fails, rather than pass without having looked, when a method records no statement, when a method throws while being recorded, when the helper has no placeholder for a parameter type, and when the context has no repository. During this run it reported `no statement recorded` for `count` and `deleteAll` until the `JdbcTemplate` under the named one was recorded too (**manual try**, 2026-12-26).
+The check also fails, rather than pass without having looked, when a method records no statement, when a method throws while being recorded, and when the context has no repository (`UncheckedMethodsTest`). It fails too when the helper has no placeholder for a parameter type (**manual try**, 2026-12-26, with a `UUID` parameter).
 
-`JdbcTemplate` and `JdbcClient` stay allowed. Their SQL is not recorded; it fails when a test runs it.
+`JdbcTemplate` and `JdbcClient` stay allowed. Code that uses them outside a repository fails when a test runs it.
 
 ## Layout
 
@@ -45,9 +45,9 @@ The check also fails, rather than pass without having looked, when a method reco
 |---|---|---|
 | `shared-schema` (not a slice) | `db/migration/__root/V1__event_publication.sql` | test fixtures: `TestDatabase` (PostgreSQL in Testcontainers), `RepositoryStatements` |
 | `checkout` | `Order` with its `OrderLine` list (tables `checkout_order`, `checkout_order_line`), `OrderRepository`, migration | `TestCheckoutApplication`, `CheckoutStatementsTest`, `CheckoutTablesTest` |
-| `payment` | `Charge` with an embedded `Money` (table `payment_charge`), `ChargeRepository`, migration | `TestPaymentApplication`, `PaymentStatementsTest`, `PaymentTablesTest`, `ForeignJdbcTemplateTest`; in `example.foreign.payment` the four repositories that must fail |
+| `payment` | `Charge` with an embedded `Money` (table `payment_charge`), `ChargeRepository`, migration | `TestPaymentApplication`, `PaymentStatementsTest`, `PaymentTablesTest`, `ForeignJdbcTemplateTest`; in `example.foreign.payment`: `ForeignTablesTest`, `UncheckedMethodsTest` |
 
-The repositories that must fail lie in `example.foreign.payment`, outside `example.shop`. Inside it, the component scan of a slice started alone would pick up their configuration classes. Each of these tests replaces payment's repositories with its own one.
+The repositories in `example.foreign.payment` lie outside `example.shop`, so that a slice started alone does not scan them.
 
 ## Versions tried, and why
 
@@ -78,19 +78,23 @@ The repositories that must fail lie in `example.foreign.payment`, outside `examp
 | An embedded value | `PaymentStatementsTest` |
 | A `@Query` with a common table expression | `PaymentStatementsTest` (`ordersChargedAtLeast`) |
 | A `@Modifying` `INSERT … ON CONFLICT DO NOTHING` | `PaymentStatementsTest` (`chargeOnce`) |
+| Methods that return `long` or `boolean`, derived and `@Query` | `PaymentStatementsTest` |
 | A one-to-many aggregate: the order and its lines | `CheckoutStatementsTest` |
 
 These tests show that the statements are recorded and prepared. They do not run them.
 
 ### Another slice's table fails
 
-| Case in payment | Test | Message |
-|---|---|---|
-| A `@Query` that reads `checkout_order` | `ForeignQueryTest` | `CustomerLookup.customerOf: ERROR: relation "checkout_order" does not exist` |
-| A class mapped with `@Table("checkout_order")` | `ForeignTableTest` | `OrderViews.findById: ERROR: relation "checkout_order" does not exist` |
-| A join over both slices' tables | `ForeignJoinTest` | `ChargesWithCustomer.customerOfCharge: ERROR: relation "checkout_order" does not exist` |
-| A sub-query on a foreign table | `ForeignSubQueryTest` | `ChargesOfCustomer.chargedOrdersOf: ERROR: relation "checkout_order" does not exist` |
-| A `JdbcTemplate` call on `checkout_order` | `ForeignJdbcTemplateTest` | `PreparedStatementCallback; bad SQL grammar [SELECT customer FROM checkout_order WHERE id = ?]`, root cause `ERROR: relation "checkout_order" does not exist` with `Position: 22` |
+`ForeignTablesTest` checks four repositories in payment and asserts the whole message, one line for each method, each ending in `: ERROR: relation "checkout_order" does not exist`:
+
+| Case | Method named |
+|---|---|
+| A `@Query` that reads `checkout_order` | `CustomerLookup.customerOf` |
+| A class mapped with `@Table("checkout_order")` | `OrderViews.findById` |
+| A join over both slices' tables | `ChargesWithCustomer.customerOfCharge` |
+| A sub-query on a foreign table | `ChargesOfCustomer.chargedOrdersOf` |
+
+`ForeignJdbcTemplateTest` runs a `JdbcTemplate` call on `checkout_order`. It fails with `PreparedStatementCallback; bad SQL grammar [SELECT customer FROM checkout_order WHERE id = ?]`, root cause `ERROR: relation "checkout_order" does not exist` with `Position: 22`.
 
 ### Starting the slice alone does not find a foreign table
 
@@ -113,18 +117,16 @@ Spring Data found both repositories, the two migrations ran, the log said `Start
 ## What is not proven, and what to expect
 
 - **One false alarm.** `WHERE :currency IS NULL OR currency = :currency` fails the check with `could not determine data type of parameter $1`, because the parameter is prepared without a type. `WHERE CAST(:currency AS text) IS NULL OR …` passes (**manual try**, 2026-12-26).
-- **Parameter types.** The helper makes placeholders for `long`, `int`, `String`, `List`, `Iterable` and records. A repository with another type, such as `UUID`, an enum, `Instant` or `Pageable`, fails the check until the helper gets a placeholder for it.
-- **Not tried:** custom repository fragments, projections, Query by Example, streams, classes that are not records, `@Version`, sequences.
+- **Parameter types.** The helper makes placeholders for `long`, `int`, `String`, `List`, `Iterable` and records. A repository with any other type, such as `boolean`, `BigDecimal`, `Set`, `UUID`, an enum, `Instant`, `Pageable` or a class that is not a record, fails the check until the helper gets a placeholder for it.
+- **Hand-written repository methods.** One that uses the `JdbcTemplate` bean is not recorded: its SQL runs during the check, and the check fails with `no statement recorded` (`UncheckedMethodsTest`).
+- **Not tried:** projections, Query by Example, streams, `@Version`, sequences.
 
 ## Own code
 
-Non-blank lines: the helper `RepositoryStatements` 210 (with comments and imports); the slices' classes and migrations 69; the build files and settings 107. Each slice needs one test of about ten lines.
+Non-blank lines: the helper `RepositoryStatements` 189 (with comments and imports); the slices' classes and migrations 75; the build files and settings 107. Each slice needs one test of about ten lines.
 
 ## Recommendation
 
-Take it into the blueprint, with the helper in the shared test fixtures. The blueprint's rules would get this text:
+Take it into the blueprint, with the helper in the shared test fixtures, as this rule:
 
-> A slice reads and writes only its own tables. A slice's data tests run on a database with the slice's own migrations and the shared event table, and nothing else.
-> Every slice with a Spring Data repository has one data test that runs `RepositoryStatements.check`.
-> Every statement written for `JdbcTemplate` or `JdbcClient` is run by a data test of its slice.
-> Review covers what the build cannot see: reads of the event table, SQL built at run time, and that the two rules above are followed.
+> 12. **A slice reads and writes only its own tables.** Its data tests run on a database that holds its own migrations and the shared event table, and nothing else; every statement it writes for `JdbcTemplate` or `JdbcClient` is run by one of them. *Checked by* the slice's data test `<Slice>StatementsTest`, which runs `RepositoryStatements.check` on its repositories, and by review for what that cannot see: reads of the event table, SQL built at run time, and that the slice has the test and its statements are run.

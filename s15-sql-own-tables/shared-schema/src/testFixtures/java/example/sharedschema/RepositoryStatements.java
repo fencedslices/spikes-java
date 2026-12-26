@@ -2,13 +2,10 @@ package example.sharedschema;
 
 import static java.util.stream.Collectors.joining;
 
+import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
-import java.lang.reflect.Type;
-import java.lang.reflect.TypeVariable;
-import java.lang.reflect.WildcardType;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -16,7 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.stream.IntStream;
 
 import javax.sql.DataSource;
 
@@ -27,7 +24,6 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
 import org.springframework.data.repository.Repository;
-import org.springframework.data.repository.core.support.AbstractRepositoryMetadata;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterUtils;
@@ -46,6 +42,8 @@ public class RepositoryStatements implements BeanPostProcessor {
 
     private List<Statement> recorded;
     private String calling;
+    /** The stand-in's answer for a single value: null, or zero or false where the method returns a primitive. */
+    private Object single;
 
     /** Puts the recording stand-in in front of the JDBC template that the repositories use. */
     @Override
@@ -85,12 +83,7 @@ public class RepositoryStatements implements BeanPostProcessor {
         if (returns == List.class) {
             return List.of();
         }
-        if (returns == Stream.class) {
-            return Stream.empty();
-        }
-        // queryForObject for a count or an exists
-        var last = call.getArguments()[call.getArguments().length - 1];
-        return last == Long.class ? Long.valueOf(0) : last == Boolean.class ? Boolean.FALSE : null;
+        return single;
     }
 
     /**
@@ -128,8 +121,10 @@ public class RepositoryStatements implements BeanPostProcessor {
     private void record(Object repository, Class<?> type, Method method, List<Statement> statements,
             List<String> failures) {
         calling = type.getSimpleName() + "." + method.getName();
-        var arguments = Arrays.stream(method.getGenericParameterTypes())
-                .map(parameter -> placeholder(parameter, type))
+        var returns = method.getReturnType();
+        single = returns.isPrimitive() && returns != void.class ? Array.get(Array.newInstance(returns, 1), 0) : null;
+        var arguments = IntStream.range(0, method.getParameterCount())
+                .mapToObj(i -> placeholder(ResolvableType.forMethodParameter(method, i, type), type))
                 .toArray();
         recorded = new ArrayList<>();
         try {
@@ -171,8 +166,8 @@ public class RepositoryStatements implements BeanPostProcessor {
     }
 
     /** An argument of the declared type. Its value never reaches the database. */
-    private static Object placeholder(Type type, Class<?> repository) {
-        Class<?> raw = rawClass(type, repository);
+    private static Object placeholder(ResolvableType type, Class<?> repository) {
+        Class<?> raw = type.toClass();
         if (raw == long.class || raw == Long.class) {
             return 1L;
         }
@@ -183,7 +178,7 @@ public class RepositoryStatements implements BeanPostProcessor {
             return "x";
         }
         if (raw == Iterable.class || raw == List.class) {
-            return List.of(placeholder(((ParameterizedType) type).getActualTypeArguments()[0], repository));
+            return List.of(placeholder(type.as(Iterable.class).getGeneric(0), repository));
         }
         if (raw.isRecord()) {
             return record(raw, repository);
@@ -199,28 +194,11 @@ public class RepositoryStatements implements BeanPostProcessor {
                     Arrays.stream(components).map(RecordComponent::getType).toArray(Class[]::new));
             constructor.setAccessible(true);
             return constructor.newInstance(Arrays.stream(components)
-                    .map(component -> placeholder(component.getGenericType(), repository))
+                    .map(component -> placeholder(ResolvableType.forType(component.getGenericType()), repository))
                     .toArray());
         }
         catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private static Class<?> rawClass(Type type, Class<?> repository) {
-        return switch (type) {
-            case Class<?> plain -> plain;
-            case ParameterizedType generic -> (Class<?>) generic.getRawType();
-            case WildcardType wildcard -> rawClass(wildcard.getUpperBounds()[0], repository);
-            // <S extends T> on a method: take the bound.
-            case TypeVariable<?> variable when variable.getGenericDeclaration() instanceof Method ->
-                    rawClass(variable.getBounds()[0], repository);
-            // T and ID of an inherited method: the repository interface names them.
-            case TypeVariable<?> variable when variable.getName().equals("T") ->
-                    AbstractRepositoryMetadata.getMetadata(repository.asSubclass(Repository.class)).getDomainType();
-            case TypeVariable<?> variable when variable.getName().equals("ID") ->
-                    AbstractRepositoryMetadata.getMetadata(repository.asSubclass(Repository.class)).getIdType();
-            default -> ResolvableType.forType(type).toClass();
-        };
     }
 }
