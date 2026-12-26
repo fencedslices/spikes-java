@@ -37,41 +37,27 @@ class StructureTest {
     }
 
     @Test
-    void creatingARestClientFails() {
-        assertStructureViolations("CreatesRestClient",
-                "- Method <example.shop.checkout.internal.CreatesRestClient.client()> calls method"
-                        + " <org.springframework.web.client.RestClient.create()> in (CreatesRestClient.java:9)");
-    }
-
-    @Test
-    void creatingAWebClientFails() {
-        assertStructureViolations("CreatesWebClient",
-                "- Method <example.shop.checkout.internal.CreatesWebClient.client()> calls method"
-                        + " <org.springframework.web.reactive.function.client.WebClient.create()> in (CreatesWebClient.java:9)");
-    }
-
-    @Test
-    void theOtherWaysByHandFail() {
-        var build = "- Method <example.shop.checkout.internal.OtherWaysByHand.build(org.springframework.web.client.RestTemplate)> ";
-        var client = "org.springframework.web.client.";
-        assertStructureViolations("OtherWaysByHand",
-                build + "calls method <" + client + "RestClient.builder()> in (OtherWaysByHand.java:16)",
-                build + "calls method <" + client + "RestClient.builder(" + client + "RestTemplate)> in (OtherWaysByHand.java:17)",
-                build + "calls method <" + client + "RestClient.create(java.lang.String)> in (OtherWaysByHand.java:18)",
-                build + "calls method <org.springframework.web.reactive.function.client.WebClient.builder()> in (OtherWaysByHand.java:19)",
-                build + "calls constructor <" + client + "RestTemplate.<init>()> in (OtherWaysByHand.java:20)",
-                build + "calls constructor <org.springframework.boot.restclient.RestTemplateBuilder.<init>"
-                        + "([Lorg.springframework.boot.restclient.RestTemplateCustomizer;)> in (OtherWaysByHand.java:21)",
-                build + "calls method <java.net.http.HttpClient.newHttpClient()> in (OtherWaysByHand.java:22)",
-                build + "calls method <java.net.http.HttpClient.newBuilder()> in (OtherWaysByHand.java:23)",
-                build + "references method <" + client + "RestClient.create()> in (OtherWaysByHand.java:24)");
-    }
-
-    private static void assertStructureViolations(String testClass, String... lines) {
+    void clientsBuiltByHandFail() {
         var modules = ApplicationModules.of(ShopApplication.class, location -> MAIN_ONLY.includes(location)
-                || location.contains("/example/shop/checkout/internal/" + testClass + ".class"));
+                || location.contains("/example/shop/checkout/internal/BuildsClientsByHand.class"));
+        var build = "- Method <example.shop.checkout.internal.BuildsClientsByHand.build(org.springframework.web.client.RestTemplate)> ";
+        var client = "org.springframework.web.client.";
+        var reactive = "org.springframework.web.reactive.function.client.";
+
         assertThatExceptionOfType(Violations.class).isThrownBy(() -> verifyStructure(modules))
-                .satisfies(violations -> assertThat(violations.getMessage().lines()).containsExactlyInAnyOrder(lines));
+                .satisfies(violations -> assertThat(violations.getMessage().lines()).containsExactlyInAnyOrder(
+                        build + "calls method <" + client + "RestClient.create()> in (BuildsClientsByHand.java:16)",
+                        build + "calls method <" + reactive + "WebClient.create()> in (BuildsClientsByHand.java:17)",
+                        build + "calls method <" + client + "RestClient.create(java.lang.String)> in (BuildsClientsByHand.java:18)",
+                        build + "calls method <" + client + "RestClient.builder()> in (BuildsClientsByHand.java:19)",
+                        build + "calls method <" + client + "RestClient.builder(" + client + "RestTemplate)> in (BuildsClientsByHand.java:20)",
+                        build + "calls method <" + reactive + "WebClient.builder()> in (BuildsClientsByHand.java:21)",
+                        build + "calls constructor <" + client + "RestTemplate.<init>()> in (BuildsClientsByHand.java:22)",
+                        build + "calls constructor <org.springframework.boot.restclient.RestTemplateBuilder.<init>"
+                        + "([Lorg.springframework.boot.restclient.RestTemplateCustomizer;)> in (BuildsClientsByHand.java:23)",
+                        build + "calls method <java.net.http.HttpClient.newHttpClient()> in (BuildsClientsByHand.java:24)",
+                        build + "calls method <java.net.http.HttpClient.newBuilder()> in (BuildsClientsByHand.java:25)",
+                        build + "references method <" + client + "RestClient.create()> in (BuildsClientsByHand.java:26)"));
     }
 
     /** Modulith's verify() plus the rule: clients come from the injected builders, which Spring Boot configures. */
