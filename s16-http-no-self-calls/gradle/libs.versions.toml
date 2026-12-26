@@ -1,0 +1,9 @@
+[versions]
+spring-boot = "4.2.0"
+spring-modulith = "2.2.0"
+
+[libraries]
+spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
