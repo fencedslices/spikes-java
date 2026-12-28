@@ -19,7 +19,10 @@ No research note. Spike `s12-only-events-cross` found that neither Spring Moduli
 - a `@Query` that reads `checkout_order`;
 - a class mapped with `@Table("checkout_order")`, read with `findById`;
 - a join of `payment_charge` with `checkout_order`;
-- a `JdbcTemplate` call on `checkout_order`.
+- a `JdbcTemplate` call on `checkout_order`;
+- a `@Modifying` `@Query` that updates `checkout_order`.
+
+The test checks how the root message starts, `ERROR: relation "checkout_order" does not exist`; PostgreSQL adds the position in the statement after it.
 
 ```
 ./gradlew --project-dir s15-sql-own-tables check
@@ -40,7 +43,7 @@ No research note. Spike `s12-only-events-cross` found that neither Spring Moduli
 
 ## What is not caught
 
-- **A query that no test runs**, including a class mapped to a foreign table: nothing compares it with the database at start-up.
+- **A query that no test runs**, including a class mapped to a foreign table: nothing compares it with the database at start-up (**manual try**, 2026-12-26: a slice with such a class and its repository started).
 - **Reads of the shared event table.** `event_publication` is in every slice's database.
 - **A slice without data tests.**
 
@@ -56,4 +59,4 @@ A shared helper that checked every repository method without a test for it: it r
 
 Take no extra tool into the blueprint. The rulebook would get this wording:
 
-> 12. **A slice reads and writes only its own tables.** *Checked by* the slice's data tests, which run against a database that holds only its own tables; every repository method has a data test; and review.
+> 12. **A slice reads and writes only its own tables.** *Checked by* the data tests that run, on a database with only its own tables; review that every repository method and `JdbcTemplate` statement has one.

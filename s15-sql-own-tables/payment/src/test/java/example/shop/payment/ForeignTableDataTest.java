@@ -9,6 +9,7 @@ import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories;
+import org.springframework.data.jdbc.repository.query.Modifying;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.relational.core.mapping.Table;
 import org.springframework.data.repository.Repository;
@@ -40,6 +41,10 @@ class ForeignTableDataTest {
                 JOIN checkout_order c ON c.id = p.order_id
                 WHERE p.id = :chargeId""")
         String customerOfCharge(long chargeId);
+
+        @Modifying
+        @Query("UPDATE checkout_order SET customer = :customer WHERE id = :orderId")
+        void rename(long orderId, String customer);
     }
 
     interface OrderViews extends Repository<OrderView, Long> {
@@ -75,6 +80,11 @@ class ForeignTableDataTest {
     void aJdbcTemplateCallOnTheForeignTableFails() {
         failsOnTheForeignTable(
                 () -> jdbc.queryForList("SELECT customer FROM checkout_order", String.class));
+    }
+
+    @Test
+    void aWriteToTheForeignTableFails() {
+        failsOnTheForeignTable(() -> charges.rename(1, "x"));
     }
 
     private static void failsOnTheForeignTable(ThrowingCallable call) {
