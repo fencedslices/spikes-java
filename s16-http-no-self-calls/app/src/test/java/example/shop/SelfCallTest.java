@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.FilteredHostException;
 import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.reactive.ClientHttpConnectorBuilder;
 import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
@@ -35,6 +38,7 @@ class SelfCallTest {
     @Autowired TestRestTemplate testRestTemplate;
     @Autowired ClientHttpRequestFactoryBuilder<?> requestFactories;
     @Autowired HttpClientSettings settings;
+    @Autowired ClientHttpConnectorBuilder<?> connectors;
 
     @Test
     void aRestClientIsRefused() {
@@ -101,11 +105,22 @@ class SelfCallTest {
     @Test
     void aFactoryFromSpringBootsBuilderIsFilteredOnlyWithTheSettings() {
         var without = restClients.clone().requestFactory(requestFactories.build()).build();
-        var with = restClients.clone().requestFactory(requestFactories.build(settings)).build();
+        var ownTimeout = settings.withReadTimeout(Duration.ofSeconds(2));
+        var with = restClients.clone().requestFactory(requestFactories.build(ownTimeout)).build();
         var url = url("127.0.0.1");
 
         assertThat(get(without, url)).isEqualTo("PAID");
         assertThatThrownBy(() -> get(with, url)).hasMessage(refused(url));
+    }
+
+    @Test
+    void aConnectorFromSpringBootsBuilderWithTheSettingsIsFiltered() {
+        var connector = connectors.build(settings.withReadTimeout(Duration.ofSeconds(2)));
+        var response = webClients.clientConnector(connector).build()
+                .get().uri(url("127.0.0.1")).retrieve().bodyToMono(String.class);
+
+        assertThatThrownBy(response::block).isInstanceOf(WebClientRequestException.class)
+                .hasMessage("Filtered host '127.0.0.1'");
     }
 
     @Test
