@@ -1,14 +1,26 @@
 package example.shop.payment;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jdbc.repository.query.Modifying;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
 
-interface ChargeRepository extends CrudRepository<Charge, Long> {
+interface ChargeRepository extends CrudRepository<Charge, Long>, ChargeInserts {
 
-    List<Charge> findByOrderIdAndAmountCurrency(long orderId, String currency);
+    List<Charge> findByOrderIdAndAmountCurrency(long orderId, Currency currency);
+
+    Page<Charge> findByAmountCurrency(Currency currency, Pageable pageable);
+
+    Slice<Charge> findByAmountAmountCents(long amountCents, Pageable pageable);
+
+    List<Charge> findByReferenceAndChargedAtBefore(UUID reference, Instant before, Sort sort);
 
     long countByOrderId(long orderId);
 

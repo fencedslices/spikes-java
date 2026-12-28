@@ -1,6 +1,6 @@
 # s15: The build fails when a slice uses another slice's tables
 
-Run on 2026-12-26, macOS, JDK 25.0.2, Docker 29.5.2.
+Run on 2026-12-26 and 2026-12-28, macOS, JDK 25.0.2, Docker 29.5.2.
 
 ## Question
 
@@ -16,7 +16,7 @@ No research note. Spike `s12-only-events-cross` found that neither Spring Moduli
 
 1. A slice's data test database holds the shared `event_publication` table and the slice's own tables, made by the slice's own migrations. Another slice's table does not exist there.
 2. The shared helper `RepositoryStatements` is imported into a `@DataJdbcTest`. It puts a stand-in in front of the `NamedParameterJdbcTemplate` and the `JdbcTemplate` that records SQL instead of running it.
-3. It calls every method of every repository once with placeholder arguments: CRUD methods, derived queries, `@Query` and `@Modifying @Query`.
+3. It calls every method of every repository once with placeholder arguments: CRUD methods, derived queries, `@Query`, `@Modifying @Query` and hand-written methods, of repositories that extend `Repository` or are annotated `@RepositoryDefinition`. A generated key holder gets a placeholder key, and a `Pageable` asks for the second page, so that a `Page` also counts.
 4. PostgreSQL prepares each recorded statement, without running it. A statement on a table that is not there fails with `relation "…" does not exist`.
 
 A slice's test is this:
@@ -45,7 +45,7 @@ The check also fails, rather than pass without having looked, when a method reco
 |---|---|---|
 | `shared-schema` (not a slice) | `db/migration/__root/V1__event_publication.sql` | test fixtures: `TestDatabase` (PostgreSQL in Testcontainers), `RepositoryStatements` |
 | `checkout` | `Order` with its `OrderLine` list (tables `checkout_order`, `checkout_order_line`), `OrderRepository`, migration | `TestCheckoutApplication`, `CheckoutStatementsTest`, `CheckoutTablesTest` |
-| `payment` | `Charge` with an embedded `Money` (table `payment_charge`), `ChargeRepository`, migration | `TestPaymentApplication`, `PaymentStatementsTest`, `PaymentTablesTest`, `ForeignJdbcTemplateTest`; in `example.foreign.payment`: `ForeignTablesTest`, `UncheckedMethodsTest` |
+| `payment` | `Charge` with an embedded `Money` (table `payment_charge`), `ChargeRepository` with the hand-written `ChargeInserts`, migration | `TestPaymentApplication`, `PaymentStatementsTest`, `PaymentTablesTest`, `ForeignJdbcTemplateTest`; in `example.foreign.payment`: `ForeignTablesTest`, `UncheckedMethodsTest` |
 
 The repositories in `example.foreign.payment` lie outside `example.shop`, so that a slice started alone does not scan them.
 
@@ -79,13 +79,16 @@ The repositories in `example.foreign.payment` lie outside `example.shop`, so tha
 | A `@Query` with a common table expression | `PaymentStatementsTest` (`ordersChargedAtLeast`) |
 | A `@Modifying` `INSERT … ON CONFLICT DO NOTHING` | `PaymentStatementsTest` (`chargeOnce`) |
 | Methods that return `long` or `boolean`, derived and `@Query` | `PaymentStatementsTest` |
+| A `Page` with its count, and a `Slice` | `PaymentStatementsTest` (`findByAmountCurrency`, `findByAmountAmountCents`) |
+| A hand-written insert that reads its `GeneratedKeyHolder` | `PaymentStatementsTest` (`insert`) |
+| Enum, `UUID`, `Instant`, `Sort` and `Pageable` parameters | `PaymentStatementsTest` |
 | A one-to-many aggregate: the order and its lines | `CheckoutStatementsTest` |
 
 These tests show that the statements are recorded and prepared. They do not run them.
 
 ### Another slice's table fails
 
-`ForeignTablesTest` checks four repositories in payment and asserts the whole message, one line for each method, each ending in `: ERROR: relation "checkout_order" does not exist`:
+`ForeignTablesTest` checks five repositories in payment and asserts the whole message, one line for each method, each ending in `: ERROR: relation "checkout_order" does not exist`:
 
 | Case | Method named |
 |---|---|
@@ -93,6 +96,7 @@ These tests show that the statements are recorded and prepared. They do not run 
 | A class mapped with `@Table("checkout_order")` | `OrderViews.findById` |
 | A join over both slices' tables | `ChargesWithCustomer.customerOfCharge` |
 | A sub-query on a foreign table | `ChargesOfCustomer.chargedOrdersOf` |
+| A repository declared by `@RepositoryDefinition` | `OrderCustomers.customerFor` |
 
 `ForeignJdbcTemplateTest` runs a `JdbcTemplate` call on `checkout_order`. It fails with `PreparedStatementCallback; bad SQL grammar [SELECT customer FROM checkout_order WHERE id = ?]`, root cause `ERROR: relation "checkout_order" does not exist` with `Position: 22`.
 
@@ -110,14 +114,17 @@ These tests show that the statements are recorded and prepared. They do not run 
 
 ## What is not proven, and what to expect
 
-- **One false alarm.** `WHERE :currency IS NULL OR currency = :currency` fails the check with `could not determine data type of parameter $1`, because the parameter is prepared without a type. `WHERE CAST(:currency AS text) IS NULL OR …` passes (**manual try**, 2026-12-26).
-- **Parameter types.** The helper makes placeholders for `long`, `int`, `String`, `List`, `Iterable` and records. A repository with any other type, such as `boolean`, `BigDecimal`, `Set`, `UUID`, an enum, `Instant`, `Pageable` or a class that is not a record, fails the check until the helper gets a placeholder for it.
+- **Parameters without a known type.** The check prepares a statement without parameter types, so it fails where PostgreSQL cannot infer one, and the statement needs a `CAST` (**manual try**, 2026-12-28): `:currency IS NULL OR …` (`could not determine data type of parameter $1`), `:a + :b` (`operator is not unique`), `date_trunc('day', :t)` (`function date_trunc(unknown, unknown) is not unique`).
+- **Branches that the placeholders do not reach**, for example an `if` in a hand-written method, are not seen.
+- **A method that records only some of its statements**, for example after a Spring upgrade, passes: the guard fails only a method that records none.
+- **Parameter types.** The helper makes placeholders for `long`, `int`, `String`, `UUID`, `Instant`, enums, `Sort`, `Pageable`, `List`, `Iterable` and records. A repository with another type, such as `boolean`, `BigDecimal`, `Set` or a class that is not a record, fails the check until the helper gets a placeholder for it.
+- **A generated key through the plain `JdbcTemplate`.** It takes a `PreparedStatementCreator`, not SQL text, so it is not recorded: it runs, and the check fails with `no statement recorded` (**manual try**, 2026-12-28). With `NamedParameterJdbcTemplate` it is recorded.
 - **`batchUpdate`.** A hand-written repository method that calls it with a `List` or a setter is expected to fail the check (read from the code, not tried).
-- **Not tried:** projections, Query by Example, streams, `@Version`, sequences.
+- **Not tried:** projections, Query by Example, streams, `@Version`, sequences, a `JdbcClient` insert with a key holder.
 
 ## Own code
 
-Non-blank lines: the helper `RepositoryStatements` 190 (with comments and imports); the slices' classes and migrations 75; the build files and settings 97. Each slice needs one test of about ten lines.
+Non-blank lines: the helper `RepositoryStatements` 229 (with comments and imports); the slices' classes and migrations 119; the build files and settings 97. Each slice needs one test of about ten lines.
 
 ## Recommendation
 

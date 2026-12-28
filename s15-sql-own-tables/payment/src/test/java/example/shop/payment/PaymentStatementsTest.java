@@ -29,7 +29,14 @@ class PaymentStatementsTest {
                 "ChargeRepository.chargeOnce",
                 // Methods that return a primitive long or boolean.
                 "ChargeRepository.countByOrderId", "ChargeRepository.existsByOrderId",
-                "ChargeRepository.chargesIn", "ChargeRepository.isUsed");
+                "ChargeRepository.chargesIn", "ChargeRepository.isUsed",
+                // Pages, slices, an insert that reads its generated key, and enum, UUID, Instant and Sort parameters.
+                "ChargeRepository.findByAmountCurrency", "ChargeRepository.findByAmountAmountCents",
+                "ChargeRepository.insert", "ChargeRepository.findByReferenceAndChargedAtBefore");
+        // A page is asked for beyond the first, so its count statement is made too.
+        assertThat(checked).filteredOn(statement -> statement.method().equals("ChargeRepository.findByAmountCurrency"))
+                .extracting(RepositoryStatements.Statement::sql)
+                .anyMatch(sql -> sql.startsWith("SELECT COUNT("));
         // The embedded value is written to columns of the charge's own table.
         assertThat(checked).extracting(RepositoryStatements.Statement::sql)
                 .anyMatch(sql -> sql.startsWith("UPDATE \"payment_charge\"") && sql.contains("\"currency\" = :currency"));

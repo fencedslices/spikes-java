@@ -9,10 +9,13 @@ import java.lang.reflect.RecordComponent;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.stream.IntStream;
 
 import javax.sql.DataSource;
@@ -23,11 +26,16 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
-import org.springframework.data.repository.Repository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.repository.core.support.RepositoryFactoryInformation;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterUtils;
+import org.springframework.jdbc.support.KeyHolder;
 
 /**
  * Checks every statement of the Spring Data JDBC repositories in a test context without running it.
@@ -45,6 +53,8 @@ public class RepositoryStatements implements BeanPostProcessor {
     private String calling;
     /** The stand-in's answer for a single value: null, or zero or false where the method returns a primitive. */
     private Object single;
+    /** Whether the method returns many rows, such as a List or a Page. */
+    private boolean many;
 
     /** Puts the recording stand-in in front of both JDBC templates. */
     @Override
@@ -71,6 +81,11 @@ public class RepositoryStatements implements BeanPostProcessor {
             return call.proceed();
         }
         recorded.add(new Statement(calling, sql));
+        for (Object argument : call.getArguments()) {
+            if (argument instanceof KeyHolder keys) {
+                keys.getKeyList().add(Map.of("id", 1L));
+            }
+        }
         Class<?> returns = call.getMethod().getReturnType();
         if (returns == int.class) {
             return 1;
@@ -81,8 +96,14 @@ public class RepositoryStatements implements BeanPostProcessor {
             Arrays.fill(rows, 1);
             return rows;
         }
-        if (returns == List.class) {
+        // A Page or a Slice reads its rows through an extractor, and fails on no list at all.
+        if (returns == List.class
+                || many && Arrays.stream(call.getArguments()).anyMatch(ResultSetExtractor.class::isInstance)) {
             return List.of();
+        }
+        // The one value a method with many rows asks for is the count of a Page.
+        if (many && call.getMethod().getName().equals("queryForObject")) {
+            return 0L;
         }
         return single;
     }
@@ -95,15 +116,17 @@ public class RepositoryStatements implements BeanPostProcessor {
      *         statement that the database rejects
      */
     public List<Statement> check(ApplicationContext context) {
-        var repositories = context.getBeansOfType(Repository.class).values();
-        if (repositories.isEmpty()) {
+        // The factory knows the repository's own interface, also for one declared by @RepositoryDefinition.
+        var factories = context.getBeansOfType(RepositoryFactoryInformation.class);
+        if (factories.isEmpty()) {
             throw new AssertionError("no Spring Data repository in this context, so nothing was checked");
         }
         var failures = new ArrayList<String>();
         var statements = new ArrayList<Statement>();
-        for (Repository<?, ?> repository : repositories) {
-            Class<?> type = Arrays.stream(repository.getClass().getInterfaces())
-                    .filter(Repository.class::isAssignableFrom).findFirst().orElseThrow();
+        for (var factory : factories.entrySet()) {
+            // Without the leading "&" of the factory's name: the repository itself.
+            Object repository = context.getBean(factory.getKey().substring(1));
+            Class<?> type = factory.getValue().getRepositoryInformation().getRepositoryInterface();
             var methods = Arrays.stream(type.getMethods())
                     .filter(method -> !method.isDefault() && !method.isBridge())
                     .sorted(Comparator.comparing(Method::toString))
@@ -124,6 +147,7 @@ public class RepositoryStatements implements BeanPostProcessor {
         calling = type.getSimpleName() + "." + method.getName();
         var returns = method.getReturnType();
         single = returns.isPrimitive() && returns != void.class ? Array.get(Array.newInstance(returns, 1), 0) : null;
+        many = Iterable.class.isAssignableFrom(returns);
         var arguments = IntStream.range(0, method.getParameterCount())
                 .mapToObj(i -> placeholder(ResolvableType.forMethodParameter(method, i, type), type))
                 .toArray();
@@ -180,6 +204,21 @@ public class RepositoryStatements implements BeanPostProcessor {
         }
         if (raw == Iterable.class || raw == List.class) {
             return List.of(placeholder(type.as(Iterable.class).getGeneric(0), repository));
+        }
+        if (raw == UUID.class) {
+            return new UUID(0, 1);
+        }
+        if (raw == Instant.class) {
+            return Instant.EPOCH;
+        }
+        if (raw.isEnum()) {
+            return raw.getEnumConstants()[0];
+        }
+        if (raw == Sort.class) {
+            return Sort.unsorted();
+        }
+        if (raw == Pageable.class) {
+            return PageRequest.of(1, 1); // beyond the first page, so that a Page also counts
         }
         if (raw.isRecord()) {
             return record(raw, repository);

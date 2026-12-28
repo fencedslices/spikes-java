@@ -19,9 +19,10 @@ import org.springframework.data.jdbc.repository.config.EnableJdbcRepositories;
 import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.relational.core.mapping.Table;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.RepositoryDefinition;
 import org.springframework.test.context.ContextConfiguration;
 
-/** Four ways a payment repository can reach checkout's table. */
+/** Five ways a payment repository can reach checkout's table. */
 @DataJdbcTest
 @Import(RepositoryStatements.class)
 @ContextConfiguration(classes = {TestPaymentApplication.class, ForeignTablesTest.TheseRepositories.class})
@@ -71,6 +72,14 @@ class ForeignTablesTest {
         List<Long> chargedOrdersOf(String customer);
     }
 
+    // A repository declared by annotation instead of by extending Repository.
+    @RepositoryDefinition(domainClass = Payment.class, idClass = Long.class)
+    interface OrderCustomers {
+
+        @Query("SELECT customer FROM checkout_order WHERE id = :orderId")
+        String customerFor(long orderId);
+    }
+
     @Autowired
     RepositoryStatements statements;
 
@@ -86,6 +95,7 @@ class ForeignTablesTest {
                         "ChargesOfCustomer.chargedOrdersOf" + missing, // sub-query
                         "ChargesWithCustomer.customerOfCharge" + missing, // join
                         "CustomerLookup.customerOf" + missing, // query
+                        "OrderCustomers.customerFor" + missing, // repository declared by annotation
                         "OrderViews.findById" + missing)); // class mapped to the table
     }
 }
