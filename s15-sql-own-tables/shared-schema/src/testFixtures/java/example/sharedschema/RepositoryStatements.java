@@ -5,6 +5,7 @@ import static java.util.stream.Collectors.joining;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -26,6 +27,7 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -33,6 +35,8 @@ import org.springframework.data.repository.core.support.RepositoryFactoryInforma
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.SqlProvider;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterUtils;
 import org.springframework.jdbc.support.KeyHolder;
@@ -55,6 +59,7 @@ public class RepositoryStatements implements BeanPostProcessor {
     private Object single;
     /** Whether the method returns many rows, such as a List or a Page. */
     private boolean many;
+    private boolean page;
 
     /** Puts the recording stand-in in front of both JDBC templates. */
     @Override
@@ -77,7 +82,11 @@ public class RepositoryStatements implements BeanPostProcessor {
         if (JdbcOperations.class.isAssignableFrom(call.getMethod().getReturnType())) {
             return standIn(call.proceed());
         }
-        if (call.getArguments().length == 0 || !(call.getArguments()[0] instanceof String sql)) {
+        // The SQL is the first argument, or comes with it: JdbcClient passes a statement creator for "?" parameters.
+        Object first = call.getArguments().length == 0 ? null : call.getArguments()[0];
+        String sql = first instanceof String text ? text
+                : first instanceof SqlProvider provider ? provider.getSql() : null;
+        if (sql == null) {
             return call.proceed();
         }
         recorded.add(new Statement(calling, sql));
@@ -101,8 +110,10 @@ public class RepositoryStatements implements BeanPostProcessor {
                 || many && Arrays.stream(call.getArguments()).anyMatch(ResultSetExtractor.class::isInstance)) {
             return List.of();
         }
-        // The one value a method with many rows asks for is the count of a Page.
-        if (many && call.getMethod().getName().equals("queryForObject")) {
+        // A method with many rows fails on no count: a Page asks for it with a row mapper.
+        var arguments = Arrays.asList(call.getArguments());
+        if (many && call.getMethod().getName().equals("queryForObject") && (arguments.contains(Long.class)
+                || arguments.contains(long.class) || page && arguments.getLast() instanceof RowMapper)) {
             return 0L;
         }
         return single;
@@ -128,7 +139,8 @@ public class RepositoryStatements implements BeanPostProcessor {
             Object repository = context.getBean(factory.getKey().substring(1));
             Class<?> type = factory.getValue().getRepositoryInformation().getRepositoryInterface();
             var methods = Arrays.stream(type.getMethods())
-                    .filter(method -> !method.isDefault() && !method.isBridge())
+                    .filter(method -> !method.isDefault() && !method.isBridge()
+                            && !Modifier.isStatic(method.getModifiers()))
                     .sorted(Comparator.comparing(Method::toString))
                     .toList();
             for (Method method : methods) {
@@ -148,6 +160,7 @@ public class RepositoryStatements implements BeanPostProcessor {
         var returns = method.getReturnType();
         single = returns.isPrimitive() && returns != void.class ? Array.get(Array.newInstance(returns, 1), 0) : null;
         many = Iterable.class.isAssignableFrom(returns);
+        page = Page.class.isAssignableFrom(returns);
         var arguments = IntStream.range(0, method.getParameterCount())
                 .mapToObj(i -> placeholder(ResolvableType.forMethodParameter(method, i, type), type))
                 .toArray();

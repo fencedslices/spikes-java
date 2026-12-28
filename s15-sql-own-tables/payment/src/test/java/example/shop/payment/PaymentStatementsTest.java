@@ -32,7 +32,9 @@ class PaymentStatementsTest {
                 "ChargeRepository.chargesIn", "ChargeRepository.isUsed",
                 // Pages, slices, an insert that reads its generated key, and enum, UUID, Instant and Sort parameters.
                 "ChargeRepository.findByAmountCurrency", "ChargeRepository.findByAmountAmountCents",
-                "ChargeRepository.insert", "ChargeRepository.findByReferenceAndChargedAtBefore");
+                "ChargeRepository.insert", "ChargeRepository.findByReferenceAndChargedAtBefore",
+                // "?" parameters through JdbcClient, and a list built from one value.
+                "ChargeRepository.insertByPosition", "ChargeRepository.changeAmount", "ChargeRepository.currenciesOf");
         // A page is asked for beyond the first, so its count statement is made too.
         assertThat(checked).filteredOn(statement -> statement.method().equals("ChargeRepository.findByAmountCurrency"))
                 .extracting(RepositoryStatements.Statement::sql)

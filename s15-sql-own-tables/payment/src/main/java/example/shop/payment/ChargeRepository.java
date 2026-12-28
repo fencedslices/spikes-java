@@ -22,6 +22,10 @@ interface ChargeRepository extends CrudRepository<Charge, Long>, ChargeInserts {
 
     List<Charge> findByReferenceAndChargedAtBefore(UUID reference, Instant before, Sort sort);
 
+    static Sort newestFirst() {
+        return Sort.by("chargedAt").descending();
+    }
+
     long countByOrderId(long orderId);
 
     boolean existsByOrderId(long orderId);

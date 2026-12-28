@@ -81,6 +81,7 @@ The repositories in `example.foreign.payment` lie outside `example.shop`, so tha
 | Methods that return `long` or `boolean`, derived and `@Query` | `PaymentStatementsTest` |
 | A `Page` with its count, and a `Slice` | `PaymentStatementsTest` (`findByAmountCurrency`, `findByAmountAmountCents`) |
 | A hand-written insert that reads its `GeneratedKeyHolder` | `PaymentStatementsTest` (`insert`) |
+| Hand-written inserts and updates with `?` parameters through `JdbcClient` | `PaymentStatementsTest` (`insertByPosition`, `changeAmount`) |
 | Enum, `UUID`, `Instant`, `Sort` and `Pageable` parameters | `PaymentStatementsTest` |
 | A one-to-many aggregate: the order and its lines | `CheckoutStatementsTest` |
 
@@ -88,7 +89,7 @@ These tests show that the statements are recorded and prepared. They do not run 
 
 ### Another slice's table fails
 
-`ForeignTablesTest` checks five repositories in payment and asserts the whole message, one line for each method, each ending in `: ERROR: relation "checkout_order" does not exist`:
+`ForeignTablesTest` checks six repositories in payment and asserts the whole message, one line for each method, each ending in `: ERROR: relation "checkout_order" does not exist`:
 
 | Case | Method named |
 |---|---|
@@ -97,6 +98,7 @@ These tests show that the statements are recorded and prepared. They do not run 
 | A join over both slices' tables | `ChargesWithCustomer.customerOfCharge` |
 | A sub-query on a foreign table | `ChargesOfCustomer.chargedOrdersOf` |
 | A repository declared by `@RepositoryDefinition` | `OrderCustomers.customerFor` |
+| A hand-written update with `?` parameters through `JdbcClient` | `CustomerChanges.rename` |
 
 `ForeignJdbcTemplateTest` runs a `JdbcTemplate` call on `checkout_order`. It fails with `PreparedStatementCallback; bad SQL grammar [SELECT customer FROM checkout_order WHERE id = ?]`, root cause `ERROR: relation "checkout_order" does not exist` with `Position: 22`.
 
@@ -118,13 +120,13 @@ These tests show that the statements are recorded and prepared. They do not run 
 - **Branches that the placeholders do not reach**, for example an `if` in a hand-written method, are not seen.
 - **A method that records only some of its statements**, for example after a Spring upgrade, passes: the guard fails only a method that records none.
 - **Parameter types.** The helper makes placeholders for `long`, `int`, `String`, `UUID`, `Instant`, enums, `Sort`, `Pageable`, `List`, `Iterable` and records. A repository with another type, such as `boolean`, `BigDecimal`, `Set` or a class that is not a record, fails the check until the helper gets a placeholder for it.
-- **A generated key through the plain `JdbcTemplate`.** It takes a `PreparedStatementCreator`, not SQL text, so it is not recorded: it runs, and the check fails with `no statement recorded` (**manual try**, 2026-12-28). With `NamedParameterJdbcTemplate` it is recorded.
+- **A hand-written statement creator.** A lambda `PreparedStatementCreator` passed to `JdbcTemplate` carries no SQL text, so it is not recorded: it runs, and the check fails with `no statement recorded` (**manual try**, 2026-12-28). The creators that `JdbcClient` makes for `?` parameters carry their SQL and are recorded.
 - **`batchUpdate`.** A hand-written repository method that calls it with a `List` or a setter is expected to fail the check (read from the code, not tried).
-- **Not tried:** projections, Query by Example, streams, `@Version`, sequences, a `JdbcClient` insert with a key holder.
+- **Not tried:** projections, Query by Example, streams, `@Version`, sequences.
 
 ## Own code
 
-Non-blank lines: the helper `RepositoryStatements` 229 (with comments and imports); the slices' classes and migrations 119; the build files and settings 97. Each slice needs one test of about ten lines.
+Non-blank lines: the helper `RepositoryStatements` 242 (with comments and imports); the slices' classes and migrations 151; the build files and settings 97. Each slice needs one test of about ten lines.
 
 ## Recommendation
 

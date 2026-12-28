@@ -20,9 +20,10 @@ import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.relational.core.mapping.Table;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.RepositoryDefinition;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 
-/** Five ways a payment repository can reach checkout's table. */
+/** Six ways a payment repository can reach checkout's table. */
 @DataJdbcTest
 @Import(RepositoryStatements.class)
 @ContextConfiguration(classes = {TestPaymentApplication.class, ForeignTablesTest.TheseRepositories.class})
@@ -80,6 +81,29 @@ class ForeignTablesTest {
         String customerFor(long orderId);
     }
 
+    /** A hand-written method with "?" parameters. */
+    interface Renames {
+
+        void rename(long orderId);
+    }
+
+    static class RenamesImpl implements Renames {
+
+        private final JdbcClient client;
+
+        RenamesImpl(JdbcClient client) {
+            this.client = client;
+        }
+
+        @Override
+        public void rename(long orderId) {
+            client.sql("UPDATE checkout_order SET customer = 'paid' WHERE id = ?").param(orderId).update();
+        }
+    }
+
+    interface CustomerChanges extends Repository<Payment, Long>, Renames {
+    }
+
     @Autowired
     RepositoryStatements statements;
 
@@ -94,6 +118,7 @@ class ForeignTablesTest {
                 .hasMessage(String.join("\n",
                         "ChargesOfCustomer.chargedOrdersOf" + missing, // sub-query
                         "ChargesWithCustomer.customerOfCharge" + missing, // join
+                        "CustomerChanges.rename" + missing, // hand-written update
                         "CustomerLookup.customerOf" + missing, // query
                         "OrderCustomers.customerFor" + missing, // repository declared by annotation
                         "OrderViews.findById" + missing)); // class mapped to the table
