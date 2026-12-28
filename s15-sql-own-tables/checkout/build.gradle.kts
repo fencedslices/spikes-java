@@ -1,8 +1,4 @@
+// Checkout owns checkout_order. Only its migration is needed here: payment does not depend on checkout.
 plugins {
     id("shop.slice")
-}
-
-dependencies {
-    implementation("org.springframework.boot:spring-boot-starter-data-jdbc")
-    testImplementation(testFixtures(project(":shared-schema")))
 }

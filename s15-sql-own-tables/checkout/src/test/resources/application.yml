@@ -1,8 +1,0 @@
-spring:
-  modulith:
-    runtime:
-      flyway-enabled: true
-    events:
-      jdbc:
-        schema-initialization:
-          enabled: false

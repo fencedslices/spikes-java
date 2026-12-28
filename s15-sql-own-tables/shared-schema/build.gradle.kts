@@ -1,4 +1,4 @@
-// Not a slice: the __root migration, the shared test container and the statement check.
+// Not a slice: the __root migration and the shared test container.
 plugins {
     `java-library`
     `java-test-fixtures`
@@ -14,5 +14,4 @@ dependencies {
     testFixturesApi(platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}"))
     testFixturesApi("org.springframework.boot:spring-boot-testcontainers")
     testFixturesApi("org.testcontainers:testcontainers-postgresql")
-    testFixturesImplementation("org.springframework.data:spring-data-jdbc")
 }

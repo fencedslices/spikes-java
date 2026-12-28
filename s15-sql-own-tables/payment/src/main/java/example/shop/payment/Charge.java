@@ -1,13 +1,9 @@
 package example.shop.payment;
 
-import java.time.Instant;
-import java.util.UUID;
-
 import org.springframework.data.annotation.Id;
-import org.springframework.data.relational.core.mapping.Embedded;
 import org.springframework.data.relational.core.mapping.Table;
 
-/** Payment's aggregate. */
+/** Payment's aggregate. Spring Modulith needs a class in the slice's main code to see the module. */
 @Table("payment_charge")
-record Charge(@Id Long id, long orderId, @Embedded.Empty Money amount, UUID reference, Instant chargedAt) {
+record Charge(@Id Long id, long orderId) {
 }
