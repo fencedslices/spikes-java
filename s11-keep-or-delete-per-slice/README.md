@@ -18,7 +18,7 @@ An abandoned publication is one that failed `spring.modulith.events.resubmission
 
 ## Research it comes from
 
-The blueprint is the Fenced Slices blueprint; this spike feeds its rule 4. Blueprint issue: keep or delete finished events per slice, 2026-12-11. Read on 2026-12-11: the Spring Modulith reference, "Event Publication Completion" and "Managing Event Publications", <https://docs.spring.io/spring-modulith/reference/events.html> (labelled 2.2.0; the versioned URL `/reference/2.2/events.html` redirects there), and the 2.2.0 jars and their sources jars from Maven Central (`spring-modulith-events-api`, `-events-core`, `-events-jdbc`).
+The blueprint is the Fenced Slices blueprint; this spike feeds its rule 4. The question, set on 2026-12-11: can each slice keep or delete its finished events? Read on 2026-12-11: the Spring Modulith reference, "Event Publication Completion" and "Managing Event Publications", <https://docs.spring.io/spring-modulith/reference/events.html> (labelled 2.2.0; the versioned URL `/reference/2.2/events.html` redirects there), and the 2.2.0 jars and their sources jars from Maven Central (`spring-modulith-events-api`, `-events-core`, `-events-jdbc`).
 
 ## Layout and versions
 

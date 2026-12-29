@@ -20,8 +20,8 @@ Sub-questions:
 ## Research note
 
 From the blueprint's research, dated 2026-12-05:
-- `docs/research/r8-gradle-layout.md`, "Open: only a try can tell" (the 8-file layout, the configuration cache);
-- `docs/research/r3-migrations-and-modules.md`, R3b and "Open: only a try can tell" (`verify()` from `app`, module tests, the packaged jar and GH-1556).
+- [`r8-gradle-layout.md`](../research/r8-gradle-layout.md), "Open: only a try can tell" (the 8-file layout, the configuration cache);
+- [`r3-migrations-and-modules.md`](../research/r3-migrations-and-modules.md), R3b and "Open: only a try can tell" (`verify()` from `app`, module tests, the packaged jar and GH-1556).
 
 ## Versions tried
 
@@ -117,7 +117,7 @@ This test checks that the exception is thrown, so it passes and is kept. It also
 
 ### 4. `@ApplicationModuleTest` from `app`: works in both forms
 
-Superseded on 2026-12-05 by the owner's decision test-location: tests of one slice's logic live inside the slice's own code, not in `app`. Spike S7 (`s7-slice-tests`) shows how. The result below is kept as observed.
+Superseded on 2026-12-05 by a later choice: tests of one slice's logic live inside the slice's own code, not in `app`. Spike S7 (`s7-slice-tests`) shows how. The result below is kept as observed.
 
 Both tests are tagged `module`. In each, the context holds `Checkout` and not `Payment`.
 - `app/src/test/java/example/shop/checkout/CheckoutModuleTest.java` with plain `@ApplicationModuleTest`: passes. It finds `ShopApplication` by walking up the packages.

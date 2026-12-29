@@ -39,4 +39,8 @@ Each spike is its own Gradle build in a folder named `sN-topic`, run with the sh
 - [`s12-only-events-cross`](s12-only-events-cross/): can Spring Modulith and the Gradle module layout enforce that slices use only each other's events, also when two slices listen to each other and when a slice is tested alone? Works with nothing declared: each slice keeps its events in a package beside its own (`example.shop.checkoutevents` next to `example.shop.checkout`), which Modulith sees as an ordinary module, cycle check included. Three ArchUnit rules run through `verify()` keep everything but events out of the events packages, each slice's base package empty, and every slice closed; the price is that no slice name may end in "events". A slice that depends only on the other slices' events modules cannot compile against the rest. Events in the slice's base package fail with a cycle once two slices listen to each other. HTTP calls and SQL between slices are not visible to either: review only.
 - [`s14-generated-code-changes`](s14-generated-code-changes/): can jsonschema2pojo itself make generated event classes that nobody can change, a constructor that copies each list and a private constructor without parameters, instead of a regular expression on the written files? Works with a workaround: an own `RuleFactory` from an included build changes the code model, and the build file declares the rule as an input of the generate task, or a changed rule is not picked up. Unlike the regular expression, other line breaks in the generated text cannot break it.
 
-The spikes come from the "Open: only a try can tell" sections of the blueprint's research notes.
+The spikes come from the "Open: only a try can tell" sections of the research notes.
+
+## Research notes
+
+The notes behind the spikes, with their options and sources, are in [`research/`](research/).

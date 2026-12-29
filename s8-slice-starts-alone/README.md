@@ -1,6 +1,6 @@
 # s8: A slice starts alone, with its own configuration
 
-Run on 2026-12-07, macOS, JDK 25.0.2, Docker 29.5.2. Re-run the same day after review, adding a CI test for starting alone. Re-run 2026-12-08, adding question 7 (data tests) and question 8 (a scheduled job).
+Run on 2026-12-07, macOS, JDK 25.0.2, Docker 29.5.2. Re-run the same day, adding a CI test for starting alone. Re-run 2026-12-08, adding question 7 (data tests) and question 8 (a scheduled job).
 
 ## Question
 
@@ -20,7 +20,7 @@ Sub-questions:
 
 ## Research it comes from
 
-R10, "Slices with their own configuration, startable alone", `docs/research/r10-startable-slices.md` in the blueprint repository (private for now), researched 2026-12-05. It builds on S7 (research R9). Question 7 comes from the blueprint's SPEC, iteration 2 (2026-12-08). Question 8 comes from the blueprint's plan for one job that re-sends failed event publications. S7's data tests had no event registry and no `__root`.
+R10, "Slices with their own configuration, startable alone", [`r10-startable-slices.md`](../research/r10-startable-slices.md), researched 2026-12-05. It builds on S7 (research R9). Question 7 comes from the blueprint's spec, iteration 2 (2026-12-08). Question 8 comes from the blueprint's plan for one job that re-sends failed event publications. S7's data tests had no event registry and no `__root`.
 
 ## Layout
 
@@ -82,7 +82,7 @@ Started TestPaymentApplication in 7.116 seconds (process running for 7.456)
 
 Both were stopped by hand after the `Started` line (**manual try**, 2026-12-07). Since then `StartsAloneTest` in payment checks the plain start in CI: it runs `TestPaymentApplication`'s `main` in a JVM of its own, on payment's test class path, as `runAlone` does, and expects the two migrations, `Started TestPaymentApplication` and exit code 0 within 60 seconds. To let the JVM exit by itself, it passes `--spring.modulith.moments.enabled=false` and `--spring.task.execution.pool.keep-alive=1s` (the two threads S1 found). `bootTestRun` stays a **manual try**: running a Gradle task from a test would start a second Gradle build inside the first.
 
-The PostgreSQL container comes in through `@Import(TestDatabase.class)` on each test application class, from `shared-schema`'s test fixtures, both in tests and when the slice is started. Removing the `@Import` makes that slice's tests fail (**manual try**, 2026-12-07 in a review; a removed import cannot stay in CI).
+The PostgreSQL container comes in through `@Import(TestDatabase.class)` on each test application class, from `shared-schema`'s test fixtures, both in tests and when the slice is started. Removing the `@Import` makes that slice's tests fail (**manual try**, 2026-12-07; a removed import cannot stay in CI).
 
 ### 2. `bootJar` in a slice: fails without a main class; turning it off works
 

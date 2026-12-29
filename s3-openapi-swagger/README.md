@@ -2,9 +2,9 @@
 
 **Question.** Does contract-first HTTP work on Spring Boot 4.2? A hand-written OpenAPI file generates the server interface and models, a hand-written controller implements the interface, and Swagger UI shows the committed file.
 
-**Research it comes from.** The blueprint repository (private for now), `docs/research/r1-openapi-generation.md` (R1: Spring server interfaces and models from OpenAPI) and `docs/research/r4-swagger-ui.md` (R4: Swagger UI serving the committed contract), both researched on 2026-12-05. This spike tries their "Open: only a try can tell" points.
+**Research it comes from.** [`r1-openapi-generation.md`](../research/r1-openapi-generation.md) (R1: Spring server interfaces and models from OpenAPI) and [`r4-swagger-ui.md`](../research/r4-swagger-ui.md) (R4: Swagger UI serving the committed contract), both researched on 2026-12-05. This spike tries their "Open: only a try can tell" points.
 
-**Run on** 2026-12-05, macOS, OpenJDK 25.0.2, Gradle 9.9.3 (shared wrapper). Re-run on 2026-12-07 after review, adding the browser check in 6, the output in 7 and an HTTP test.
+**Run on** 2026-12-05, macOS, OpenJDK 25.0.2, Gradle 9.9.3 (shared wrapper). Re-run on 2026-12-07, adding the browser check in 6, the output in 7 and an HTTP test.
 
 **Overall result: works.** Every sub-question below works as R1 and R4 describe, including Swagger UI rendering the committed file in Chrome (a manual try, see 6). There are four small caveats: the generated code needs springdoc's annotations on the class path (see 1), a Gradle deprecation warning from the generator plugin, a `/v3/api-docs` that differs from the committed file, and a missing required list that the generated record turns into an empty list.
 
@@ -88,7 +88,7 @@ cp -R s3-openapi-swagger/build/generated/openapi /tmp/gen2
 diff -r /tmp/gen1 /tmp/gen2
 ```
 
-`diff -r` printed nothing: all 12 files were byte-identical (**manual try**, 2026-12-05: two clean generations compared by hand. A CI check would need a second generation task and a comparison step; the owner decided on 2026-12-07 to leave it out so the spike stays small). `hideGenerationTimestamp=true` keeps dates out. The only version stamp is `Generator version: 7.28.0` in `@Generated`, which changes only with a generator upgrade.
+`diff -r` printed nothing: all 12 files were byte-identical (**manual try**, 2026-12-05: two clean generations compared by hand. A CI check would need a second generation task and a comparison step; it is left out so the spike stays small). `hideGenerationTimestamp=true` keeps dates out. The only version stamp is `Generator version: 7.28.0` in `@Generated`, which changes only with a generator upgrade.
 
 ### 5. Test through the hand-written controller: works (MockMvc, with `MockMvcTester`)
 
@@ -97,7 +97,7 @@ diff -r /tmp/gen1 /tmp/gen2
 - `POST /orders` with one item gives 201, a `Location` header and `"status": "PLACED"`. A `GET` of that `Location` gives 200 with the same `orderId`.
 - `GET /orders/{unknown uuid}` gives 404, through `ResponseEntity.ofNullable`.
 - These requests give 400: `quantity: 0` (`@Min`), `items: []` (`@Size(min = 1)`), and `/orders/not-a-uuid` (type conversion).
-- A body of `{}` also gives 400, but not because of `@NotNull`. The generated `PlaceOrderRequest` record has a compact constructor that replaces a missing list with an empty `ArrayList` (the test asserts `new PlaceOrderRequest(null).items()` is empty), so `@Size(min = 1)` rejects it. A required list without `minItems` would therefore let a missing list through as empty: **manual try** (2026-12-07): with `minItems: 1` removed from the contract, `POST /orders` with `{}` answered 201. A CI test for it would need a second contract and a second generation task; the owner decided on 2026-12-07 to leave it out so the spike stays small. The committed contract keeps `minItems`, and the blueprint should too.
+- A body of `{}` also gives 400, but not because of `@NotNull`. The generated `PlaceOrderRequest` record has a compact constructor that replaces a missing list with an empty `ArrayList` (the test asserts `new PlaceOrderRequest(null).items()` is empty), so `@Size(min = 1)` rejects it. A required list without `minItems` would therefore let a missing list through as empty: **manual try** (2026-12-07): with `minItems: 1` removed from the contract, `POST /orders` with `{}` answered 201. A CI test for it would need a second contract and a second generation task; it is left out so the spike stays small. The committed contract keeps `minItems`, and the blueprint should too.
 
 `skipDefaultInterface=true` does what R1 says: the interface methods have no bodies, so a controller that leaves out an operation does not compile (**manual try**, 2026-12-05: a code change that must not compile cannot stay in CI).
 
@@ -116,7 +116,7 @@ With `springdoc.swagger-ui.url=/contracts/checkout.yaml` in `application.propert
 
 Since 2026-12-07 `SwaggerUiOverHttpTest` checks the served part over real HTTP on a random port: `/swagger-ui.html` redirects to `/swagger-ui/index.html`, which loads `swagger-ui-bundle.js` and `swagger-initializer.js`; the initializer names `"/contracts/checkout.yaml"`; and the contract is served as `application/octet-stream`, byte for byte.
 
-Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. **Manual try** for the rendering, because it needs a browser that runs Swagger UI's JavaScript; adding a browser test kit to this build would make the spike much larger, and the owner decided on 2026-12-07 to leave it out. On 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
+Swagger UI points at the committed file, and `/v3/api-docs` still exists. `SwaggerUiTest.SingleUrl` asserts this. It also checks that `/contracts/checkout.yaml` returns the committed file byte for byte. The file is served as `application/octet-stream`, because Boot has no YAML mime mapping. The content type does not matter to Swagger UI. **Manual try** for the rendering, because it needs a browser that runs Swagger UI's JavaScript; adding a browser test kit to this build would make the spike much larger, so it is left out. On 2026-12-07 the jar was opened in Google Chrome 158.0.8127.108 in headless mode, which runs Swagger UI's JavaScript like a normal Chrome window:
 
 ```
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=10000 \

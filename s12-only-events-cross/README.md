@@ -10,7 +10,7 @@ Terms. A *slice* is one Spring Modulith application module, such as `checkout`; 
 
 ## Research it comes from
 
-Blueprint issue: only events cross between slices, 2026-12-13, in the blueprint repository (private for now).
+The question, set on 2026-12-13: can only events cross between slices?
 
 ## Result
 

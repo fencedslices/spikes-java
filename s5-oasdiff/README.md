@@ -6,7 +6,7 @@ Does oasdiff's GitHub Action catch a breaking change to an OpenAPI 3.1 contract 
 
 ## Where it comes from
 
-Research note R5, "Contract compatibility checks before merge", in fencedslices/blueprint at `docs/research/r5-contract-compatibility.md` (research dated 2026-12-05). R5 recommends `oasdiff/oasdiff-action/breaking` for OpenAPI. It leaves one point open that only a try can settle: how oasdiff handles a contract that does not exist on main yet.
+Research note R5, "Contract compatibility checks before merge", in [`r5-contract-compatibility.md`](../research/r5-contract-compatibility.md) (research dated 2026-12-05). R5 recommends `oasdiff/oasdiff-action/breaking` for OpenAPI. It leaves one point open that only a try can settle: how oasdiff handles a contract that does not exist on main yet.
 
 ## What is here
 

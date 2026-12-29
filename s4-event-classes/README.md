@@ -4,15 +4,15 @@ Run on 2026-12-05. Re-run on 2026-12-07, adding the restart test, the compile-fe
 
 ## Question
 
-Do event classes generated from a contract work as Spring Modulith events across a compile fence, as the owner decided: an AsyncAPI 3.0 document that references one JSON Schema file per payload, classes generated with jsonschema2pojo, and an API module per slice that consumers depend on? Can the generated classes be such that nobody can change an event after publishing?
+Do event classes generated from a contract work as Spring Modulith events across a compile fence, as chosen: an AsyncAPI 3.0 document that references one JSON Schema file per payload, classes generated with jsonschema2pojo, and an API module per slice that consumers depend on? Can the generated classes be such that nobody can change an event after publishing?
 
 ## Research it comes from
 
-Blueprint research notes dated 2026-12-05, in the blueprint repository (private for now) under `docs/research/`:
+Research notes dated 2026-12-05:
 
-- `r2-event-class-generation.md`: generate from the JSON Schema of each payload with jsonschema2pojo 1.3.3 (`annotationStyle = jackson3`). Open: whether it runs on Gradle 9.9.3 with the configuration cache; whether mutable classes are acceptable.
-- `r5-contract-compatibility.md`: no mature JVM checker for event contracts; add a JUnit test that reads committed sample JSON into the current class.
-- `r3-migrations-and-modules.md`: Gradle subprojects as Modulith modules; the compile fence blocks event types, so one option is an API subproject per slice. Open: whether a slice split over an API jar and an implementation jar counts as one module, and whether `verify()` from `app` lists the slices.
+- [`r2-event-class-generation.md`](../research/r2-event-class-generation.md): generate from the JSON Schema of each payload with jsonschema2pojo 1.3.3 (`annotationStyle = jackson3`). Open: whether it runs on Gradle 9.9.3 with the configuration cache; whether mutable classes are acceptable.
+- [`r5-contract-compatibility.md`](../research/r5-contract-compatibility.md): no mature JVM checker for event contracts; add a JUnit test that reads committed sample JSON into the current class.
+- [`r3-migrations-and-modules.md`](../research/r3-migrations-and-modules.md): Gradle subprojects as Modulith modules; the compile fence blocks event types, so one option is an API subproject per slice. Open: whether a slice split over an API jar and an implementation jar counts as one module, and whether `verify()` from `app` lists the slices.
 
 ## Layout
 
@@ -31,7 +31,7 @@ The `event_publication` table is created by a **Flyway migration** (`app/src/mai
 | What | Version | Why |
 |---|---|---|
 | Gradle | 9.9.3 | The shared wrapper of this repository |
-| Java toolchain | 25 | Owner's choice; current LTS |
+| Java toolchain | 25 | The blueprint's version; current LTS |
 | Spring Boot | 4.2.0 | Latest release on 2026-12-05; its BOM is used as a Gradle platform (`platform(SpringBootPlugin.BOM_COORDINATES)`) |
 | Spring Modulith | 2.2.0 (BOM) | Latest release on 2026-12-05; `spring-modulith-starter-jdbc` for the registry |
 | jsonschema2pojo Gradle plugin (`org.jsonschema2pojo`) | 1.3.3 | Latest release (2026-02-08); the first line, 1.3.x, with `jackson3` annotation style |
@@ -197,4 +197,4 @@ ImmutableEventsTest > nobodyCanChangeAListOfAnEvent() FAILED
 
 ## Summary
 
-The owner's choice works end to end on these versions. The generated classes have no setters. The costs are: a generator rule in an included build makes the constructor copy its lists and the one without parameters private, and relies on the generated constructor starting with `super()` (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
+The chosen route works end to end on these versions. The generated classes have no setters. The costs are: a generator rule in an included build makes the constructor copy its lists and the one without parameters private, and relies on the generated constructor starting with `super()` (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.

@@ -19,14 +19,14 @@ Sub-questions, from research note R9:
 10. How are scenarios kept apart, given that async listeners cannot be rolled back?
 11. Do the journey scenarios and `app`'s JUnit test with the same configuration share one Spring context?
 
-Added later, from the blueprint's SPEC section "Test kinds" (decision cucumber-isolation):
+Added later, from the section "Test kinds" of the blueprint's spec:
 12. Does a Cucumber `@Before` hook keep scenarios apart when it first waits until every event publication is complete, then empties the slice tables and `event_publication`? In detail: (a) the wait uses Awaitility, and on a timeout the hook fails and names the open publications, also after a listener throws; (b) which tables are emptied, and which never are (Flyway's history tables, tables a migration fills); a table list from the catalogue, or Spring's `JdbcTestUtils`? (c) how publications that the last scenario leaves open are caught; (d) where the hook lives, so every slice and `app` can use it without breaking slice portability; (e) whether Spring Modulith 2.2's publication API can serve the "all complete" check instead of SQL; (f) no `@DirtiesContext`.
 
 **Overall result: works with workarounds.** A slice without the Boot plugin needs the compiler flag `-parameters` when its controllers bind parameters by name (see 5). Events published while serving an HTTP request are not seen by `ApplicationEvents`; the journey checks Spring Modulith's publication record instead (see 7). A Cucumber hook in the shared test fixtures keeps scenarios apart: it waits for every event publication, then empties the tables the migrations did not fill (see 12).
 
 ## Research it comes from
 
-R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", `docs/research/r9-acceptance-and-data-tests.md` in the blueprint repository (private for now), researched 2026-12-05. The layout and the shared PostgreSQL come from S8 (`s8-slice-starts-alone`).
+R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", [`r9-acceptance-and-data-tests.md`](../research/r9-acceptance-and-data-tests.md), researched 2026-12-05. The layout and the shared PostgreSQL come from S8 (`s8-slice-starts-alone`).
 
 ## Layout
 
@@ -200,7 +200,7 @@ The public API package has no query for open publications (**manual try**, 2026-
 
 (f) **No `@DirtiesContext`: works.** No test uses it. The journey still runs in the one context it shares with `FullStartTest` (`ContextCounter` asserts 1, see 11). `ScenarioCleanupFailureTest` starts one more checkout context, with its own container, because of its imported listener and its timeout property.
 
-**For the blueprint:** SPEC's cleanup rule holds with one addition. A table a migration fills holds reference data that no scenario writes to. The `@After` hook fails a scenario that changes its row count. The hook assumes the event registry is on in every test context.
+**For the blueprint:** The spec's cleanup rule holds with one addition. A table a migration fills holds reference data that no scenario writes to. The `@After` hook fails a scenario that changes its row count. The hook assumes the event registry is on in every test context.
 
 ## Surprises
 
