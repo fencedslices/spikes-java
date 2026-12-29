@@ -71,7 +71,7 @@ Markers: **C** = confirmed (source number from the list at the end, all read 202
 - The jar ships DDL for PostgreSQL in `schemas/v1` and `schemas/v2`. (C [24]) Modulith 2.2 uses `v2` unless `spring.modulith.events.jdbc.use-legacy-structure=true` (`JdbcConfigurationProperties` and `DatabaseType.getSchemaBase` at tag 2.2.0). (C [23]) So `__root` uses the v2 DDL, as S2 and S4 did.
 - Options:
   - a) Copy `__root` into each slice's `src/test/resources`. Simple. Three copies drift. HM.
-  - b) One shared fixture in the test fixtures of `shared-schema` (the small module of item 4 below) holding `db/migration/__root`. One copy for tests; `app` still has its own. HM.
+  - b) One shared fixture in the test fixtures of `shared-schema` (the small shared module described under Choices) holding `db/migration/__root`. One copy for tests; `app` still has its own. HM.
   - c) Move `__root` out of `app` into a small main-code module that `app` and the slices' tests both use. One copy in total. NC that Flyway finds `classpath:db/migration/__root` inside another jar → S8. HM.
   - d) Let Modulith's initializer create the table in slice-alone runs. No file to copy, but two sources of DDL (Flyway in `app`, initializer in the slice), against the blueprint's spec for the build. Not tried. HM.
 
@@ -104,8 +104,8 @@ Taken from S7's result, not asked again: whether Modulith sees exactly one modul
 Answered by trial S8 ([`s8-slice-starts-alone`](../s8-slice-starts-alone/)):
 
 - **Starting a slice alone** works with a test-only `@SpringBootApplication` in the slice's `src/test`, through `bootTestRun` or a plain `JavaExec` task; nothing bootable is in `src/main`.
-- **Shared schema module:** `shared-schema` holds the `__root` migration and, in its test fixtures, the PostgreSQL configuration, and it works.
-- **Source of `event_publication`:** Flyway finds `__root` inside the other jar, so no copy is needed.
+- **Shared schema module:** `shared-schema` holds the `__root` migration and, in its test fixtures, the PostgreSQL configuration, and it works. Its classes live outside `example.shop` (package `example.sharedschema`), so Modulith never sees them as a module; test applications `@Import` the configuration. Moving a slice means the receiving app also has `shared-schema`. It holds no domain types, so it is not a shared kernel. It applies plain `java-library` and `java-test-fixtures`, not `shop.slice`. **This changes the build layout:** 9 Kotlin build files become 10.
+- **Source of `event_publication`:** Flyway finds `__root` inside the other jar, so no copy is needed. Set `spring.modulith.events.jdbc.schema-initialization.enabled=false` explicitly everywhere, so that Flyway is the only DDL owner.
 
 Still open:
 
