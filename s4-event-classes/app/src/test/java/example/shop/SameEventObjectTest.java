@@ -52,8 +52,7 @@ class SameEventObjectTest {
 
     @Test
     void aModuleListenerReceivesThePublishersVeryObject() {
-        var event = new OrderPlaced().withOrderId(UUID.randomUUID()).withCustomerId("customer-19")
-                .withTotalCents(100).withCurrency("EUR").withPlacedAt(Instant.now());
+        var event = new OrderPlaced(UUID.randomUUID(), "customer-19", 100, "EUR", Instant.now());
         transaction.executeWithoutResult(status -> publisher.publishEvent(event));
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(capture.received()).isSameAs(event));

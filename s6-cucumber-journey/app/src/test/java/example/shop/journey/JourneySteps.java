@@ -7,6 +7,7 @@ import java.util.Map;
 
 import example.shop.checkout.Checkout;
 import example.shop.checkout.OrderPlaced;
+import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.awaitility.Awaitility;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.jdbc.JdbcTestUtils;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 public class JourneySteps {
@@ -35,6 +37,13 @@ public class JourneySteps {
     JourneyConfiguration.PaymentProvider paymentProvider;
 
     private long orderId;
+
+    @Given("no row is left from an earlier scenario")
+    public void noRowIsLeft() {
+        for (var table : new String[] {"checkout_order", "payment_charge", "event_publication"}) {
+            assertThat(JdbcTestUtils.countRowsInTable(jdbc, table)).as(table).isZero();
+        }
+    }
 
     @When("a customer places an order of {long} cents")
     public void aCustomerPlacesAnOrder(long cents) {

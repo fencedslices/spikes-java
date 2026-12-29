@@ -11,6 +11,6 @@ import org.junit.platform.suite.api.Suite;
 @Suite
 @IncludeEngines("cucumber")
 @SelectClasspathResource("features/checkout")
-@ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "example.shop.checkout.acceptance")
+@ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "example.shop.checkout.acceptance,example.sharedschema.cucumber")
 class CheckoutFeaturesTest {
 }

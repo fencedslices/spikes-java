@@ -6,8 +6,10 @@ import example.shop.TestPaymentApplication;
 import example.shop.checkout.OrderPlaced;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.core.ApplicationModules;
+import org.springframework.modulith.events.core.EventPublicationRepository;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
 
@@ -21,12 +23,21 @@ class PaymentModuleTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    ApplicationContext context;
+
     @Test
     void detectsPaymentAndCheckoutMadeOfCheckoutApi() {
         var modules = ApplicationModules.of(TestPaymentApplication.class);
         assertThat(modules.stream().map(module -> module.getIdentifier().toString()))
                 .containsExactlyInAnyOrder("checkout", "payment");
         modules.verify();
+    }
+
+    @Test
+    void startsTheEventRegistryWithoutItsSchemaScript() {
+        assertThat(context.getBeansOfType(EventPublicationRepository.class)).isNotEmpty();
+        assertThat(context.containsBean("databaseSchemaInitializer")).isFalse();
     }
 
     @Test

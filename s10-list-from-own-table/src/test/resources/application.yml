@@ -1,0 +1,9 @@
+spring:
+  modulith:
+    moments:
+      enabled: false
+    events:
+      completion-mode: update # the 2.2.0 default, set explicitly: completed publications stay, so the tests read their status
+      jdbc:
+        schema-initialization:
+          enabled: false # the table comes from the Flyway migration; unset means on (s2-modulith-flyway)

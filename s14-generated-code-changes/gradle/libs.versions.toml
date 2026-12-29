@@ -1,0 +1,13 @@
+[versions]
+spring-boot = "4.2.1"
+jsonschema2pojo = "1.3.3"
+jmolecules = "2.1.0"
+
+[libraries]
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+jmolecules-events = { module = "org.jmolecules:jmolecules-events", version.ref = "jmolecules" }
+jmolecules-ddd = { module = "org.jmolecules:jmolecules-ddd", version.ref = "jmolecules" }
+jsonschema2pojo-core = { module = "org.jsonschema2pojo:jsonschema2pojo-core", version.ref = "jsonschema2pojo" }
+
+[plugins]
+jsonschema2pojo = { id = "org.jsonschema2pojo", version.ref = "jsonschema2pojo" }

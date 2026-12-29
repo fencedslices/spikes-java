@@ -1,27 +1,28 @@
 # s4: Event classes generated from a contract, as Spring Modulith events across a compile fence
 
-Run on 2026-12-05. Re-run on 2026-12-07 after review, adding the restart test, the compile-fence test and the same-object test.
+Run on 2026-12-05. Re-run on 2026-12-07, adding the restart test, the compile-fence test and the same-object test. Re-run on 2026-12-17, with event classes that have no setters. Re-run on 2026-12-19, with the generator rule of spike [S14](../s14-generated-code-changes/) instead of a text replacement.
 
 ## Question
 
-Do event classes generated from a contract work as Spring Modulith events across a compile fence, as the owner decided: an AsyncAPI 3.0 document that references one JSON Schema file per payload, classes generated with jsonschema2pojo, and an API module per slice that consumers depend on?
+Do event classes generated from a contract work as Spring Modulith events across a compile fence, as chosen: an AsyncAPI 3.0 document that references one JSON Schema file per payload, classes generated with jsonschema2pojo, and an API module per slice that consumers depend on? Can the generated classes be such that nobody can change an event after publishing?
 
 ## Research it comes from
 
-Blueprint research notes dated 2026-12-05, in the blueprint repository (private for now) under `docs/research/`:
+Research notes dated 2026-12-05:
 
-- `r2-event-class-generation.md`: generate from the JSON Schema of each payload with jsonschema2pojo 1.3.3 (`annotationStyle = jackson3`). Open: whether it runs on Gradle 9.9.3 with the configuration cache; whether mutable classes are acceptable.
-- `r5-contract-compatibility.md`: no mature JVM checker for event contracts; add a JUnit test that reads committed sample JSON into the current class.
-- `r3-migrations-and-modules.md`: Gradle subprojects as Modulith modules; the compile fence blocks event types, so one option is an API subproject per slice. Open: whether a slice split over an API jar and an implementation jar counts as one module, and whether `verify()` from `app` lists the slices.
+- [`r2-event-class-generation.md`](../research/r2-event-class-generation.md): generate from the JSON Schema of each payload with jsonschema2pojo 1.3.3 (`annotationStyle = jackson3`). Open: whether it runs on Gradle 9.9.3 with the configuration cache; whether mutable classes are acceptable.
+- [`r5-contract-compatibility.md`](../research/r5-contract-compatibility.md): no mature JVM checker for event contracts; add a JUnit test that reads committed sample JSON into the current class.
+- [`r3-migrations-and-modules.md`](../research/r3-migrations-and-modules.md): Gradle subprojects as Modulith modules; the compile fence blocks event types, so one option is an API subproject per slice. Open: whether a slice split over an API jar and an implementation jar counts as one module, and whether `verify()` from `app` lists the slices.
 
 ## Layout
 
 | Subproject | Holds | Depends on |
 |---|---|---|
-| `checkout-api` | `contract/events.yaml` (AsyncAPI 3.0.0), `contract/schemas/order-placed.json`; generates `example.shop.checkout.OrderPlaced` into `build/generated-sources/js2p` | Jackson annotations, Jakarta Validation API |
+| `checkout-api` | `contract/events.yaml` (AsyncAPI 3.0.0), `contract/schemas/order-placed.json` and `order-cancelled.json`; generates `OrderPlaced`, `OrderCancelled`, `CancelledBy` and `Line` in `example.shop.checkout` into `build/generated-sources/js2p` | Jackson annotations, Jakarta Validation API, jMolecules events and ddd |
 | `checkout` | `example.shop.checkout.internal.Checkout`: publishes `OrderPlaced` with `ApplicationEventPublisher` inside `@Transactional`, and returns the order id | `checkout-api`, `spring-context`, `spring-tx` |
 | `payment` | `example.shop.payment.PaymentListener`: `@ApplicationModuleListener`, inserts one row into `payment_received` | `checkout-api` only (its compile classpath has no `checkout`) |
 | `app` | `example.shop.ShopApplication`, `application.properties`, the `event_publication` migration, the end-to-end tests | all |
+| `build-logic` (included build) | `example.generator.ImmutableEventsRuleFactory`, the generator rule `checkout-api` builds its classes with (see 7) | jsonschema2pojo, `compileOnly` |
 
 The `event_publication` table is created by a **Flyway migration** (`app/src/main/resources/db/migration/V1__event_publication.sql`), with `spring.modulith.events.jdbc.schema-initialization.enabled=false`. The DDL is copied from `spring-modulith-events-jdbc` 2.2.0, `org/springframework/modulith/events/jdbc/schemas/v2/schema-postgresql.sql` (the v2 schema adds `status`, `completion_attempts`, `last_resubmission_date`). `payment_received` comes from `payment/src/main/resources/db/migration/V2__payment_received.sql`; Flyway finds both on the classpath. Plain Flyway, one history: the version numbers only have to differ across the jars here. Per-slice histories are spike S2's subject. Registry settings: `completion-mode=update`, `republish-outstanding-events-on-restart=true`.
 
@@ -30,7 +31,7 @@ The `event_publication` table is created by a **Flyway migration** (`app/src/mai
 | What | Version | Why |
 |---|---|---|
 | Gradle | 9.9.3 | The shared wrapper of this repository |
-| Java toolchain | 25 | Owner's choice; current LTS |
+| Java toolchain | 25 | The blueprint's version; current LTS |
 | Spring Boot | 4.2.0 | Latest release on 2026-12-05; its BOM is used as a Gradle platform (`platform(SpringBootPlugin.BOM_COORDINATES)`) |
 | Spring Modulith | 2.2.0 (BOM) | Latest release on 2026-12-05; `spring-modulith-starter-jdbc` for the registry |
 | jsonschema2pojo Gradle plugin (`org.jsonschema2pojo`) | 1.3.3 | Latest release (2026-02-08); the first line, 1.3.x, with `jackson3` annotation style |
@@ -39,6 +40,7 @@ The `event_publication` table is created by a **Flyway migration** (`app/src/mai
 | Jackson | 3.1.8 (annotations 2.21) | The version Spring Boot 4.2.0 manages |
 | networknt json-schema-validator | 3.0.9 | Latest release (2026-11-03); built on Jackson 3, so it shares Boot's Jackson; used only in a test for sub-question 6 |
 | `org.webjars.npm:asyncapi__specs` | 6.11.1 | The official AsyncAPI JSON Schemas (npm `@asyncapi/specs`) as a Maven jar; latest on Maven Central; used only in a test for sub-question 6 |
+| jMolecules (`jmolecules-events`, `jmolecules-ddd`) | 2.0.1 | The marker interfaces `DomainEvent` and `ValueObject`, which Spring Modulith 2.2.0 knows; neither the Boot nor the Modulith BOM manages it |
 
 ## Results
 
@@ -48,7 +50,7 @@ Run the whole spike with:
 ./gradlew --project-dir s4-event-classes check
 ```
 
-All 11 tests pass (`OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1). Nothing is `@Disabled`.
+All 19 tests pass (`ImmutableEventsTest` 8, `OrderPlacedSampleTest` 2, `AsyncApiDocumentTest` 3, `ModularityTest` 2, `EventFlowTest` 1, `RestartRepublishTest` 1, `SameEventObjectTest` 1, `CompileFenceTest` 1; last run 2026-12-19). Nothing is `@Disabled`.
 
 ### 1. jsonschema2pojo 1.3.3 with Jackson 3 on Gradle 9.9.3, configuration cache: works
 
@@ -71,9 +73,8 @@ Configuration cache entry reused.
 The plugin is configured in Kotlin DSL through its `jsonSchema2Pojo { }` extension; the annotation style is a string, `setAnnotationStyle("jackson3")`. The generated `OrderPlaced`:
 
 - uses only `com.fasterxml.jackson.annotation.*` (`@JsonInclude(NON_NULL)`, `@JsonPropertyOrder`, `@JsonProperty`, `@JsonPropertyDescription`); Jackson 3 still reads that package, so nothing from `tools.jackson` is needed in `checkout-api`;
-- is **mutable**: a no-argument constructor, getters and setters, no records, no final fields;
+- has **no setters**: private fields, getters, and one constructor that takes all values (see 7); no records, and the fields are not `final`;
 - has `equals`, `hashCode` and `toString` over all fields (on by default);
-- with `generateBuilders = true`, has fluent `withOrderId(...)`-style methods that set the field and return `this`; this is not a separate immutable builder;
 - with `includeJsr303Annotations = true` and `useJakartaValidation = true`, carries `@NotNull` on required fields, `@Pattern` for `pattern` and `@DecimalMin` for `minimum`;
 - maps `format: uuid` to `java.util.UUID`, `integer` to `Integer`, and `format: date-time` to **`java.util.Date` by default**; `dateTimeType = "java.time.Instant"` fixes that;
 - has no `additionalProperties` map, because the schema says `"additionalProperties": false`. Without that line the class would gain an `@JsonAnySetter` map that silently accepts unknown fields.
@@ -116,7 +117,7 @@ One thing learned (**manual try**, 2026-12-05; the setup it describes is no long
 
 The Scenario API was not used. It works for a listener-only module test of `payment`, which publishes `OrderPlaced` itself (spike S7 does this). This test needs both slices in one application, so it uses Awaitility on a full `@SpringBootTest`.
 
-**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. The generated class is mutable, so a publisher or listener that changes it after publishing would race with the other side. `placeOrder` therefore returns the order id, not the event. Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
+**The event object is shared, so nobody may change it.** Spring hands the listener the same `OrderPlaced` object the publisher created; only a republished event is read back from the stored JSON. A publisher or listener that changed it after publishing would race with the other side. The generated class has no setters and copies its lists, so nobody can, except inside a nested list or a map (see 7). Since 2026-12-07 `SameEventObjectTest` asserts it: a module listener (`@ApplicationModuleListener`) receives an object that `isSameAs` the one published in a transaction.
 
 **Restart republishes an outstanding event: works.** `RestartRepublishTest` starts the application twice against one PostgreSQL container, with `SpringApplicationBuilder`. In the first start it renames `payment_received` away, places an order, and waits until the publication's `status` is `FAILED` (the test asserts the `FAILED` status; the listener's error, `ERROR: relation "payment_received" does not exist`, is a **manual try**, 2026-12-07, read in the test log, because the test does not capture the log). It closes the application and renames the table back. The second start republishes the event, because `republish-outstanding-events-on-restart=true`. The test waits for `COMPLETED` and the payment row:
 
@@ -159,6 +160,41 @@ The document passes. A copy with `action` removed from the operation and a typo 
 
 Limits: this checks the structure only. It does not resolve `$ref`s: `AsyncApiDocumentTest.validatorDoesNotResolveReferences` points the payload at a file that does not exist, and a channel's message at `#/components/messages/Missing`; both documents still pass. The same payload node with a structural error (`$ref: 5`) fails, so the node is checked, only not followed, and it does not apply the semantic rules that the AsyncAPI parser adds. The validator logs one harmless warning, `Unknown keyword example`, for a non-standard keyword in the AsyncAPI schema (**manual try**, 2026-12-05, read in the test log; no check fails on a warning).
 
+### 7. Event classes that nobody can change: works, with generator settings and a generator rule
+
+jsonschema2pojo cannot generate records (reading, `GenerationConfig` as below, and the open request https://github.com/joelittlejohn/jsonschema2pojo/issues/1405). These settings in `checkout-api/build.gradle.kts` make classes without setters instead: `includeSetters = false`, `includeConstructors = true`, `includeAllPropertiesConstructor = true` and `setIncludeConstructorPropertiesAnnotation(true)`. `contract/schemas/order-cancelled.json` adds a nested object, an enum and a list.
+
+- **Only one constructor, for all values, and no way to change them** (`ImmutableEventsTest.onlyTheConstructorForAllValuesSetsThem`): it is the only public constructor, every field is private, and no method except `equals` takes a parameter. The fields are not `final`; the generator has no setting for it, short of an own rule factory (reading, `GenerationConfig` in `jsonschema2pojo-core` 1.3.3 with `javap`).
+- **Jackson reads an event back** through that constructor (`ImmutableEventsTest.jacksonReadsAnEventBackWithoutSetters`, and `RestartRepublishTest` for `OrderPlaced` from the registry's table). It finds it through `@ConstructorProperties`, which the setting `setIncludeConstructorPropertiesAnnotation(true)` adds.
+
+**Two things no setting can do**, so a rule of the generator's own does them. jsonschema2pojo lets a build replace its rules with a subclass of its `RuleFactory`, named in the setting `customRuleFactory`. `ImmutableEventsRuleFactory`, copied from spike [S14](../s14-generated-code-changes/) into an included `build-logic` build, changes every constructor the generator writes, before any text is written:
+
+- **The constructor copies its lists** with `List.copyOf`; generated, it would keep the very list it is given. The event keeps its own copy when the publisher changes its list later (`ImmutableEventsTest.anEventKeepsItsOwnCopyOfAList`), and the getter's list refuses changes, also after Jackson has read the event back (`ImmutableEventsTest.nobodyCanChangeAListOfAnEvent`). A list that is missing from the JSON is empty (same test), so an event stored before its list existed can still be read.
+- **The constructor without parameters becomes private.** The generator always adds it as public (reading, `ConstructorRule` in `jsonschema2pojo-core` 1.3.3 with `javap`). It would make an event without values, and Jackson does not need it.
+
+The plugin does not treat the rule's code as an input of its task, so `checkout-api/build.gradle.kts` declares the build file's class path as one; otherwise a changed rule leaves the old classes in place (S14).
+
+Without the rule, the tests above fail (**manual try**, 2026-12-19: the `setCustomRuleFactory` line removed, then `./gradlew --project-dir s4-event-classes :checkout-api:test --tests example.shop.checkout.ImmutableEventsTest`):
+
+```
+ImmutableEventsTest > onlyTheConstructorForAllValuesSetsThem(Class) > [1] class example.shop.checkout.OrderPlaced FAILED
+ImmutableEventsTest > onlyTheConstructorForAllValuesSetsThem(Class) > [2] class example.shop.checkout.OrderCancelled FAILED
+ImmutableEventsTest > onlyTheConstructorForAllValuesSetsThem(Class) > [3] class example.shop.checkout.CancelledBy FAILED
+ImmutableEventsTest > onlyTheConstructorForAllValuesSetsThem(Class) > [4] class example.shop.checkout.Line FAILED
+ImmutableEventsTest > anEventKeepsItsOwnCopyOfAList() FAILED
+ImmutableEventsTest > nobodyCanChangeAListOfAnEvent() FAILED
+8 tests completed, 6 failed
+```
+
+**Limits:**
+
+- **The rule relies on the generated constructor starting with `super()`.** It puts the copies right after that first statement, before the field assignments. [S14's README](../s14-generated-code-changes/README.md#on-a-generator-upgrade-reading) says how that is guarded: by a schema whose first property is a list. S4 has no such schema, so S4's own tests would not notice if the copies landed one statement later; S14's tests would.
+- **Only plain lists are covered.** An object whose schema allows further properties gets a map and a public method that changes it; `"additionalProperties": false` prevents that. A list inside a list is copied on the outside only (reading, `List.copyOf`). A list that contains `null` is refused, also when an event is read back (reading, same). A schema array with `uniqueItems` becomes a `Set` and then needs `jackson-databind` to compile, so it fails the build here (**manual try**, 2026-12-17: `package tools.jackson.databind.annotation does not exist`).
+- **The test names the classes it checks.** A new event is not checked until someone adds it.
+- **The constructor takes values by position**, so two values of the same type can be swapped by mistake. Only for `OrderPlaced` from `Checkout` would a test notice: `EventFlowTest` checks `customerId` and `currency` in the stored JSON. No check covers other events or other callers.
+
+**Markers** (`ImmutableEventsTest.theSchemasMarkEventsAndTheirHelperTypes`): the schema keyword `javaInterfaces` puts jMolecules' `DomainEvent` on an event and `ValueObject` on a nested object. Each nested object, also one inside a list, becomes a top-level class in the event's package, and an enum becomes a nested type of the event.
+
 ## Summary
 
-The owner's choice works end to end on these versions. The costs are: the generated classes are mutable (with fluent setters, `equals` and `hashCode`); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
+The chosen route works end to end on these versions. The generated classes have no setters. The costs are: a generator rule in an included build makes the constructor copy its lists and the one without parameters private, and relies on the generated constructor starting with `super()` (see 7); the schema must say `"additionalProperties": false` and `dateTimeType` must be set to get a strict class with `java.time`; the sample test needs a Jakarta validator for missing required fields; and the `event_publication` DDL in the Flyway migration is a copy that must follow Modulith's v2 schema when Modulith changes it.
