@@ -17,7 +17,7 @@ Does Spring Modulith 2.2's failed-publication path work as the blueprint plans, 
 
 ## Research it comes from
 
-None; blueprint issue #27 and the Spring Modulith 2.2.0 jars, read on 2026-12-08.
+No research note; the Spring Modulith 2.2.0 jars, read on 2026-12-08.
 
 ## Layout and versions
 
@@ -66,7 +66,7 @@ BUILD SUCCESSFUL in 2m 6s
 ### The cost of a hang
 
 - **Tested:** staleness does not stop a hanging call. `ResubmitTest.aHangingListenerIsSentAgainAndAgainAndNeverAbandoned` has 6 calls of one event hanging at once, each on its own executor thread.
-- **Not tested:** with N attempts a hung event holds up to N threads, and once the pool is full, healthy listeners queue behind them. So the SPEC bounds a listener's run time (for example a transaction or statement timeout) and sizes the executor.
+- **Not tested:** with N attempts a hung event holds up to N threads, and once the pool is full, healthy listeners queue behind them. So the blueprint's spec bounds a listener's run time (for example a transaction or statement timeout) and sizes the executor.
 - **Computed:** before a hung publication is abandoned, about N × (`processing` + `check-interval` + job interval) passes: 3 × (10 + 1 + 1) min, about 36 minutes with the values proposed below.
 
 ### 5. Completion mode `update`: an abandoned publication stays, marked, but not for good
@@ -92,9 +92,9 @@ All in `OnceOnlyTest`, with the default completion timing unless named. "Calls" 
 
 **The rule:** `processing` must exceed the longest wait for a thread (bounded by `published` and `resubmitted`) plus the slowest listener run, for a first and a re-sent call alike. `min-age` plays no part, since it counts from the publication (see 2); `check-interval` only delays the copy.
 
-**For the SPEC, the effect guard.** Inferred, not tested here: (a) the unique key is per listener and event, or a business key; a key on the event id alone would make a second listener of the same event skip its work. (b) The guarded insert is the listener's first statement, and 0 rows inserted means return at once; this spike's `WorkListener` inserts last, because its insert is the effect. (c) Effects outside the database need idempotency keys downstream.
+**For the blueprint's spec, the effect guard.** Inferred, not tested here: (a) the unique key is per listener and event, or a business key; a key on the event id alone would make a second listener of the same event skip its work. (b) The guarded insert is the listener's first statement, and 0 rows inserted means return at once; this spike's `WorkListener` inserts last, because its insert is the effect. (c) Effects outside the database need idempotency keys downstream.
 
-## Times for the SPEC, and why
+## Times for the blueprint's spec, and why
 
 | Setting | Proposal | Why |
 |---|---|---|

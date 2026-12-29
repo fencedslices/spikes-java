@@ -8,7 +8,7 @@ Can every test that checks one slice's logic live inside the slice's own code, h
 
 ## Research it comes from
 
-R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", `docs/research/r9-acceptance-and-data-tests.md` in fencedslices/blueprint, researched 2026-12-05.
+R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", [`r9-acceptance-and-data-tests.md`](../research/r9-acceptance-and-data-tests.md), researched 2026-12-05.
 
 ## Layout
 
@@ -19,7 +19,7 @@ R9, "Cucumber acceptance tests and `@DataJdbcTest` repository tests", `docs/rese
 | `payment` (depends on `checkout-api` only) | aggregate `Charge` (`payment_charge`), `ChargeRepository`, `PaymentListener` (`@ApplicationModuleListener`), `db/migration/payment/V1__payment_charge.sql` | `example.shop.PaymentTestApplication`, `TestDatabase`, `PaymentModuleTest`, `ChargeRepositoryTest` |
 | `app` | `ShopApplication`, `spring.modulith.runtime.flyway-enabled=true` | `ModularityTest` (`verify()`), `FullStartTest` (full start, the S2 catalogue check, an order that reaches payment) |
 
-The build is S1's: a `build-logic` included build with `shop.slice` and `shop.app`, and a version catalog. `shop.slice` gives every slice the test dependencies it needs to test itself. `shop.app` applies the Spring Boot plugin through `plugins { }` only (S1's review finding fixed). The Flyway setup is S2's: `spring-modulith-runtime` as runtime-only, `flyway-database-postgresql`, `db/migration/<slice>/`. Each slice's `src/test/resources/application.properties` repeats `spring.modulith.runtime.flyway-enabled=true` and turns on the `org.springframework.test.context.cache` DEBUG log. There is no event registry (`spring-modulith-starter-jdbc`), so no `event_publication` table and no `__root` folder.
+The build is S1's: a `build-logic` included build with `shop.slice` and `shop.app`, and a version catalog. `shop.slice` gives every slice the test dependencies it needs to test itself. `shop.app` applies the Spring Boot plugin through `plugins { }` only (a change from S1). The Flyway setup is S2's: `spring-modulith-runtime` as runtime-only, `flyway-database-postgresql`, `db/migration/<slice>/`. Each slice's `src/test/resources/application.properties` repeats `spring.modulith.runtime.flyway-enabled=true` and turns on the `org.springframework.test.context.cache` DEBUG log. There is no event registry (`spring-modulith-starter-jdbc`), so no `event_publication` table and no `__root` folder.
 
 `TestDatabase` is a `@TestConfiguration` with a `@Bean @ServiceConnection PostgreSQLContainer("postgres:18-alpine")`, imported with `@Import`. No `@Testcontainers`, no static `@Container`. Checkout, payment and `app` each have the same code in their own package, so no slice depends on another slice's code. Sharing it from a platform module's test fixtures is spike S8's question.
 
@@ -44,7 +44,7 @@ It must be `@SpringBootApplication`, not the leaner `@SpringBootConfiguration`. 
 
 ## Results
 
-Statements of the form "fails once X is removed" or "also fails Y" below were checked by changing the code by hand during reviews (**manual try**, 2026-12-06 and 2026-12-07); such a change cannot stay in CI, so the tests that would fail are named instead.
+Statements of the form "fails once X is removed" or "also fails Y" below were checked by changing the code by hand (**manual try**, 2026-12-06 and 2026-12-07); such a change cannot stay in CI, so the tests that would fail are named instead.
 
 ```
 $ ./gradlew --project-dir s7-slice-tests clean check --rerun-tasks

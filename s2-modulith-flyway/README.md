@@ -2,7 +2,7 @@
 
 ## Question
 
-Does Spring Modulith 2.2's module-aware Flyway support give each slice its own migrations in one shared schema, as the owner decided: one schema, tables named by slice, one migration history per slice?
+Does Spring Modulith 2.2's module-aware Flyway support give each slice its own migrations in one shared schema, as chosen: one schema, tables named by slice, one migration history per slice?
 
 Sub-questions:
 1. Does the whole application start against PostgreSQL, with one history table per slice and the slices' V1 scripts not clashing?
@@ -15,7 +15,7 @@ Sub-questions:
 
 ## Where it comes from
 
-The blueprint's research note R3, `docs/research/r3-migrations-and-modules.md` in the blueprint repository (private for now), part R3a "per-slice migrations" and its "Open: only a try can tell" list. Research dated 2026-12-05.
+Research note R3, [`r3-migrations-and-modules.md`](../research/r3-migrations-and-modules.md), part R3a "per-slice migrations" and its "Open: only a try can tell" list. Research dated 2026-12-05.
 
 ## Run on
 
@@ -57,7 +57,7 @@ Dependencies: `spring-boot-starter-jdbc`, `spring-boot-starter-flyway`, `spring-
 
 Each test application context gets its own PostgreSQL container (`PostgresContainer`, a `@TestConfiguration` with a `@ServiceConnection` bean), so every context starts from an empty database. `FullStartupTests` and `CatalogueTests` have the same configuration, so Spring's test context cache gives them one shared context and one database.
 
-Superseded on 2026-12-05 by the owner's decision test-location: tests of one slice's logic, such as the checkout module test here, live inside the slice's own code. Spike S7 (`s7-slice-tests`) shows how. This spike is one Gradle module, and its results are kept as observed.
+Superseded on 2026-12-05 by a later choice: tests of one slice's logic, such as the checkout module test here, live inside the slice's own code. Spike S7 (`s7-slice-tests`) shows how. This spike is one Gradle module, and its results are kept as observed.
 
 ## Results
 
